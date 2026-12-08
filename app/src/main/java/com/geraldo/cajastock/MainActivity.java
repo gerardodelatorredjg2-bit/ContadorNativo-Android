@@ -463,8 +463,12 @@ public class MainActivity extends Activity {
         double transfer = shift.transferTotal;
         String message = "Turno #" + shift.number + "\n\n" +
                 "Efectivo contado: " + money(cash) + "\n" +
-                "Transferencias: " + money(transfer) + "\n" +
-                "Total de caja: " + money(cash + transfer) + "\n\n" +
+                "Transferencias contadas: " + money(transfer) + "\n" +
+                "Total de caja contado: " + money(cash + transfer) + "\n\n" +
+                "Ventas registradas: " + money(database.getShiftSalesTotal(shift.id)) + "\n" +
+                "Compras registradas: " + money(database.getShiftPurchaseTotal(shift.id)) + "\n" +
+                "Pagos a proveedores: " + money(database.getShiftPurchasePaid(shift.id)) + "\n" +
+                "Gastos del turno: " + money(database.getShiftExpenseTotal(shift.id)) + "\n\n" +
                 "Productos sin conteo físico: " + pending + "\n\n" +
                 (pending > 0
                         ? "Los productos sin conteo se guardarán con su stock registrado y no se estimarán como vendidos. Puedes volver atrás y contarlos."
@@ -1558,7 +1562,15 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams summaryLp = lp(-1, -2);
             summaryLp.topMargin = dp(10);
             item.addView(summary, summaryLp);
-            item.addView(label("Ventas estimadas por inventario: " + money(shift.inventorySales), 11, accentTextColor(), true));
+            LinearLayout commerce = vertical();
+            commerce.addView(label("Ventas registradas: " + money(database.getShiftSalesTotal(shift.id)), 11, accentTextColor(), true));
+            commerce.addView(label("Compras: " + money(database.getShiftPurchaseTotal(shift.id)) +
+                    " · Pagado a proveedores: " + money(database.getShiftPurchasePaid(shift.id)), 10, mutedColor(), false));
+            commerce.addView(label("Gastos: " + money(database.getShiftExpenseTotal(shift.id)) +
+                    " · Estimación por inventario: " + money(shift.inventorySales), 10, mutedColor(), false));
+            LinearLayout.LayoutParams commerceLp = lp(-1, -2);
+            commerceLp.topMargin = dp(8);
+            item.addView(commerce, commerceLp);
 
             LinearLayout actions = horizontal();
             Button details = actionButton("Ver informe", true, false);
