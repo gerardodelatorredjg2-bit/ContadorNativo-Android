@@ -796,6 +796,19 @@ public final class AppDatabase extends SQLiteOpenHelper {
         return getShiftTotal("SELECT COALESCE(SUM(balance),0) FROM purchases WHERE shift_id=?", shiftId);
     }
 
+    public synchronized double getShiftPurchaseBalanceAtClose(long shiftId) {
+        Shift shift = getShift(shiftId);
+        if (shift == null || shift.endedAt <= 0L) return getShiftPurchaseBalance(shiftId);
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(p.total - COALESCE((" +
+                        "SELECT SUM(pp.cash_amount+pp.transfer_amount) FROM purchase_payments pp " +
+                        "WHERE pp.purchase_id=p.id AND pp.created_at<=?),0)),0) " +
+                        "FROM purchases p WHERE p.shift_id=?",
+                new String[]{String.valueOf(shift.endedAt), String.valueOf(shiftId)})) {
+            return c.moveToFirst() ? c.getDouble(0) : 0d;
+        }
+    }
+
     private double getShiftTotal(String sql, long shiftId) {
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(shiftId)})) {
             return c.moveToFirst() ? c.getDouble(0) : 0d;
@@ -1066,7 +1079,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
         double supplierPaid = getShiftPurchasePaid(shiftId);
         double operatingExpenses = getShiftExpenseTotal(shiftId);
         b.append("Pagado a proveedores en este turno: $").append(supplierPaid).append("\n");
-        b.append("Saldo pendiente de las compras de este turno: $").append(getShiftPurchaseBalance(shiftId)).append("\n\n");
+        b.append("Saldo pendiente al cierre de este turno: $").append(getShiftPurchaseBalanceAtClose(shiftId)).append("\n\n");
         b.append("SALIDAS DE DINERO\n");
         b.append("Pagos a proveedores: $").append(supplierPaid).append("\n");
         b.append("Gastos operativos: $").append(operatingExpenses).append("\n");
