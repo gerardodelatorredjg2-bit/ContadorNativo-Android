@@ -206,7 +206,8 @@ public class MainActivity extends Activity {
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(2), dp(3), dp(2), dp(2));
         boolean active = currentTab.equals(key) ||
-                (MORE.equals(key) && (CASH.equals(currentTab) || HISTORY.equals(currentTab) || SETTINGS.equals(currentTab)));
+                (MORE.equals(key) && (CASH.equals(currentTab) || HISTORY.equals(currentTab) ||
+                        SETTINGS.equals(currentTab) || HELP.equals(currentTab)));
         item.setBackground(shape(active ? surfaceAltColor() : surfaceColor(), 0, 13));
         TextView i = label(icon, 19, active ? primaryColor() : mutedColor(), true);
         i.setGravity(Gravity.CENTER);
@@ -465,7 +466,7 @@ public class MainActivity extends Activity {
         double transfer = transferNet(shift.id, shift.transferTotal);
         String message = "Turno #" + shift.number + "\n\n" +
                 "Efectivo contado: " + money(cash) + "\n" +
-                "Transferencias contadas: " + money(transfer) + "\n" +
+                "Saldo neto por transferencia: " + money(transfer) + "\n" +
                 "Total de caja contado: " + money(cash + transfer) + "\n\n" +
                 "Ventas registradas: " + money(database.getShiftSalesTotal(shift.id)) + "\n" +
                 "Compras registradas: " + money(database.getShiftPurchaseTotal(shift.id)) + "\n" +
@@ -1495,7 +1496,7 @@ public class MainActivity extends Activity {
         payments.addView(label("Saldo neto por transferencia: " +
                 money(transferNet(shift.id, shift.transferTotal)), 14, primaryColor(), true));
         EditText transfers = input("Otras transferencias", true);
-        transfers.setText(decimalString(shift.transferTotal));
+        if (shift.transferTotal > 0d) transfers.setText(decimalString(shift.transferTotal));
         fieldLabel(payments, "Otras entradas por transferencia (opcional)", transfers);
         TextView transferHint = label("Las ventas por transferencia se suman solas y los pagos a proveedores o gastos por transferencia se descuentan. Usa el campo solo para otras entradas que no sean ventas.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
@@ -1656,7 +1657,7 @@ public class MainActivity extends Activity {
             LinearLayout summary = horizontal();
             summary.addView(label("Efectivo " + money(shift.cashTotal), 11, mutedColor(), false),
                     new LinearLayout.LayoutParams(0, -2, 1));
-            summary.addView(label("Transfer. " + money(shift.transferTotal), 11, mutedColor(), false),
+            summary.addView(label("Transfer. neta " + money(shift.transferTotal), 11, mutedColor(), false),
                     new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams summaryLp = lp(-1, -2);
             summaryLp.topMargin = dp(10);
