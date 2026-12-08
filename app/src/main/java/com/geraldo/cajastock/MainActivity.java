@@ -1206,22 +1206,35 @@ public class MainActivity extends Activity {
         form.setPadding(dp(4), dp(6), dp(4), 0);
         form.addView(label("Saldo pendiente: " + money(purchase.balance), 13, dangerColor(), true));
         addGap(form, 8);
-        EditText cash = input("Abono en efectivo", true);
-        EditText transfer = input("Abono por transferencia", true);
-        cash.setText(decimalString(purchase.balance));
-        transfer.setText("0");
-        fieldLabel(form, "Efectivo", cash);
-        addGap(form, 8);
-        fieldLabel(form, "Transferencia", transfer);
+        EditText amount = input("Importe del abono", true);
+        amount.setText(decimalString(purchase.balance));
+        fieldLabel(form, "Cantidad que vas a abonar", amount);
+        addGap(form, 10);
+        form.addView(label("¿Cómo vas a pagar?", 11, mutedColor(), true));
+        RadioGroup paymentMethods = new RadioGroup(this);
+        paymentMethods.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton cashMethod = new RadioButton(this);
+        cashMethod.setId(View.generateViewId());
+        cashMethod.setText("Efectivo");
+        cashMethod.setTextColor(textColor());
+        RadioButton transferMethod = new RadioButton(this);
+        transferMethod.setId(View.generateViewId());
+        transferMethod.setText("Transferencia");
+        transferMethod.setTextColor(textColor());
+        paymentMethods.addView(cashMethod);
+        paymentMethods.addView(transferMethod);
+        paymentMethods.check(cashMethod.getId());
+        form.addView(paymentMethods);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Abonar compra #" + purchase.id)
                 .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Guardar abono", null).create();
         dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-            double c = decimal(cash.getText().toString());
-            double t = decimal(transfer.getText().toString());
-            if (Double.isNaN(c) || Double.isNaN(t) || c < 0 || t < 0 || c + t <= 0) {
+            double value = decimal(amount.getText().toString());
+            if (Double.isNaN(value) || Double.isInfinite(value) || value <= 0) {
                 Toast.makeText(this, "Introduce un abono válido.", Toast.LENGTH_SHORT).show();
                 return;
             }
+            double c = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? value : 0d;
+            double t = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? value : 0d;
             String error = database.addPurchasePayment(purchase.id, c, t, "Abono de proveedor");
             if (!error.isEmpty()) {
                 Toast.makeText(this, error, Toast.LENGTH_LONG).show();
