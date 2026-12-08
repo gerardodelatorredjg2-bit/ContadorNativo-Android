@@ -688,24 +688,28 @@ public class MainActivity extends Activity {
         fieldLabel(form, entry ? "Cantidad que entra" : "Cantidad de merma", qty);
         addGap(form, 9);
         fieldLabel(form, "Nota", note);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(entry ? "Registrar entrada" : "Registrar merma")
                 .setView(form)
                 .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Guardar movimiento", (d, w) -> {
-                    double amount = decimal(qty.getText().toString());
-                    if (!(amount > 0) || Double.isInfinite(amount) || Double.isNaN(amount)) {
-                        Toast.makeText(this, "Introduce una cantidad mayor que cero.", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    String result = database.recordMovement(product.id, type, amount, note.getText().toString());
-                    if (!result.isEmpty()) {
-                        Toast.makeText(this, result, Toast.LENGTH_LONG).show();
-                    } else {
-                        Toast.makeText(this, "Movimiento guardado.", Toast.LENGTH_SHORT).show();
-                    }
-                    render();
-                }).show();
+                .setPositiveButton("Guardar movimiento", null)
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double amount = decimal(qty.getText().toString());
+            if (!(amount > 0) || Double.isInfinite(amount) || Double.isNaN(amount)) {
+                qty.setError("Introduce una cantidad mayor que cero.");
+                return;
+            }
+            String result = database.recordMovement(product.id, type, amount, note.getText().toString());
+            if (!result.isEmpty()) {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Movimiento guardado.", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                render();
+            }
+        }));
+        dialog.show();
     }
 
     private void showCountDialog(AppDatabase.Product product) {
@@ -716,22 +720,29 @@ public class MainActivity extends Activity {
         EditText count = input("Cantidad contada", true);
         count.setText(decimalString(product.stock));
         fieldLabel(form, "Existencia física real", count);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Conteo físico")
                 .setMessage("Escribe lo que tienes realmente. El cierre calculará las unidades vendidas a partir de esta cifra.")
                 .setView(form)
                 .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Guardar conteo", (d, w) -> {
-                    double value = decimal(count.getText().toString());
-                    if (Double.isNaN(value) || value < 0 || Double.isInfinite(value)) {
-                        Toast.makeText(this, "Introduce una existencia válida.", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    String result = database.setPhysicalCount(product.id, value);
-                    if (!result.isEmpty()) Toast.makeText(this, result, Toast.LENGTH_LONG).show();
-                    else Toast.makeText(this, "Conteo guardado.", Toast.LENGTH_SHORT).show();
-                    render();
-                }).show();
+                .setPositiveButton("Guardar conteo", null)
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double value = decimal(count.getText().toString());
+            if (Double.isNaN(value) || value < 0 || Double.isInfinite(value)) {
+                count.setError("Introduce una existencia válida.");
+                return;
+            }
+            String result = database.setPhysicalCount(product.id, value);
+            if (!result.isEmpty()) {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Conteo guardado.", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                render();
+            }
+        }));
+        dialog.show();
     }
 
     private void renderCash() {
