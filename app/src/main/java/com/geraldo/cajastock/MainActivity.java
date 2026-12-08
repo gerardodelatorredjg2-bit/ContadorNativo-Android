@@ -1088,22 +1088,35 @@ public class MainActivity extends Activity {
         search.addTextChangedListener(watcher(q -> renderPurchaseCatalog(catalog, q)));
 
         LinearLayout checkout = card();
-        checkout.addView(label("Proveedor y pago", 16, textColor(), true));
+        checkout.addView(label("Proveedor y forma de pago", 16, textColor(), true));
         EditText supplier = input("Nombre del proveedor (opcional)", false);
-        EditText cash = input("Importe pagado en efectivo", true);
-        EditText transfer = input("Importe pagado por transferencia", true);
-        cash.setText(decimalString(purchaseCartTotal()));
-        transfer.setText("0");
         addGap(checkout, 7);
         fieldLabel(checkout, "Proveedor", supplier);
-        addGap(checkout, 8);
-        fieldLabel(checkout, "Pagado en efectivo", cash);
-        addGap(checkout, 8);
-        fieldLabel(checkout, "Pagado por transferencia", transfer);
-        TextView paymentHint = label("Total " + money(purchaseCartTotal()) +
-                ". Puedes dejar parte pendiente; solo lo pagado se registra como salida de dinero.", 10, mutedColor(), false);
+        addGap(checkout, 10);
+        checkout.addView(label("¿Cómo pagaste esta compra?", 11, mutedColor(), true));
+        RadioGroup paymentMethods = new RadioGroup(this);
+        paymentMethods.setOrientation(RadioGroup.VERTICAL);
+        RadioButton cashMethod = new RadioButton(this);
+        cashMethod.setId(View.generateViewId());
+        cashMethod.setText("Efectivo · Pagar todo");
+        cashMethod.setTextColor(textColor());
+        RadioButton transferMethod = new RadioButton(this);
+        transferMethod.setId(View.generateViewId());
+        transferMethod.setText("Transferencia · Pagar todo");
+        transferMethod.setTextColor(textColor());
+        RadioButton pendingMethod = new RadioButton(this);
+        pendingMethod.setId(View.generateViewId());
+        pendingMethod.setText("Dejar pendiente");
+        pendingMethod.setTextColor(textColor());
+        paymentMethods.addView(cashMethod);
+        paymentMethods.addView(transferMethod);
+        paymentMethods.addView(pendingMethod);
+        paymentMethods.check(cashMethod.getId());
+        checkout.addView(paymentMethods);
+        TextView paymentHint = label("Total de la compra: " + money(purchaseCartTotal()) +
+                ". Elige una opción; si queda pendiente podrás abonar después.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
-        hintLp.topMargin = dp(7);
+        hintLp.topMargin = dp(5);
         checkout.addView(paymentHint, hintLp);
         Button confirm = actionButton("Confirmar compra y sumar al stock", true, false);
         LinearLayout.LayoutParams confirmLp = lp(-1, 48);
@@ -1114,18 +1127,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            double cashValue = decimal(cash.getText().toString());
-            double transferValue = decimal(transfer.getText().toString());
-            if (Double.isNaN(cashValue) || Double.isNaN(transferValue) ||
-                    cashValue < 0 || transferValue < 0) {
-                Toast.makeText(this, "Revisa los importes pagados.", Toast.LENGTH_SHORT).show();
-                return;
-            }
             double total = purchaseCartTotal();
-            if (cashValue + transferValue > total + 0.011d) {
-                Toast.makeText(this, "El importe pagado supera el total de la compra.", Toast.LENGTH_LONG).show();
-                return;
-            }
+            double cashValue = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? total : 0d;
+            double transferValue = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? total : 0d;
             double balance = Math.max(0d, total - cashValue - transferValue);
             String error = database.recordPurchase(new ArrayList<>(purchaseCart), supplier.getText().toString(),
                     cashValue, transferValue, "");
