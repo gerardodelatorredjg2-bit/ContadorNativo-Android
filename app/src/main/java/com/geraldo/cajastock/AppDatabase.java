@@ -14,7 +14,7 @@ import java.util.List;
  */
 public final class AppDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "caja_stock_local.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
 
     public static final long[] DENOMINATIONS = {20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5};
 
@@ -205,6 +205,28 @@ public final class AppDatabase extends SQLiteOpenHelper {
                 "line_total REAL NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sales_shift ON sales(shift_id, created_at)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_purchases_shift ON purchases(shift_id, created_at)");
+        createFinanceTables(db);
+    }
+
+    private void createFinanceTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS purchase_payments (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "purchase_id INTEGER NOT NULL," +
+                "shift_id INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL," +
+                "cash_amount REAL NOT NULL DEFAULT 0," +
+                "transfer_amount REAL NOT NULL DEFAULT 0," +
+                "note TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE TABLE IF NOT EXISTS expenses (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "shift_id INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL," +
+                "description TEXT NOT NULL," +
+                "category TEXT NOT NULL DEFAULT ''," +
+                "amount REAL NOT NULL," +
+                "payment_method TEXT NOT NULL," +
+                "note TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_expenses_shift ON expenses(shift_id, created_at)");
     }
 
     @Override
@@ -213,6 +235,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0");
             createBusinessTables(db);
         }
+        if (oldVersion < 3) createFinanceTables(db);
     }
 
     public synchronized long ensureOpenShift() {
@@ -538,6 +561,16 @@ public final class AppDatabase extends SQLiteOpenHelper {
             purchase.put("balance", Math.max(0d, total - cashPaid - transferPaid));
             purchase.put("note", clean(note));
             long purchaseId = db.insertOrThrow("purchases", null, purchase);
+            if (cashPaid + transferPaid > 0d) {
+                ContentValues payment = new ContentValues();
+                payment.put("purchase_id", purchaseId);
+                payment.put("shift_id", shiftId);
+                payment.put("created_at", System.currentTimeMillis());
+                payment.put("cash_amount", cashPaid);
+                payment.put("transfer_amount", transferPaid);
+                payment.put("note", "Pago inicial de la compra");
+                db.insertOrThrow("purchase_payments", null, payment);
+            }
 
             for (PurchaseLineInput item : items) {
                 Product p = getProduct(item.productId);
@@ -572,6 +605,123 @@ public final class AppDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+    }
+
+    public synchronized String addPurchasePayment(long purchaseId, double cashAmount,
+                                                    double transferAmount, String note) {
+        if (!validAmount(cashAmount) || !validAmount(transferAmount) ||
+                cashAmount + transferAmount <= 0d) return "Introduce un importe de abono válido.";
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            double balance;
+            try (Cursor c = db.rawQuery("SELECT balance FROM purchases WHERE id=?",
+                    new String[]{String.valueOf(purchaseId)})) {
+                if (!c.moveToFirst()) return "No se encontró la compra.";
+                balance = c.getDouble(0);
+            }
+            double paid = cashAmount + transferAmount;
+            if (paid > balance + 0.011d) return "El abono supera el saldo pendiente.";
+            ContentValues update = new ContentValues();
+            update.put("cash_paid", "cash_paid + " + cashAmount);
+            update.put("transfer_paid", "transfer_paid + " + transferAmount);
+            update.put("balance", Math.max(0d, balance - paid));
+            db.execSQL("UPDATE purchases SET cash_paid=cash_paid+?, transfer_paid=transfer_paid+?, balance=? WHERE id=?",
+                    new Object[]{cashAmount, transferAmount, Math.max(0d, balance - paid), purchaseId});
+            ContentValues payment = new ContentValues();
+            payment.put("purchase_id", purchaseId);
+            payment.put("shift_id", ensureOpenShift());
+            payment.put("created_at", System.currentTimeMillis());
+            payment.put("cash_amount", cashAmount);
+            payment.put("transfer_amount", transferAmount);
+            payment.put("note", clean(note));
+            db.insertOrThrow("purchase_payments", null, payment);
+            db.setTransactionSuccessful();
+            return "";
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized String recordExpense(String description, String category, double amount,
+                                               String paymentMethod, String note) {
+        if (clean(description).isEmpty()) return "Escribe el concepto del gasto.";
+        if (!(amount > 0) || !validAmount(amount)) return "Introduce un importe mayor que cero.";
+        if (!"EFECTIVO".equals(paymentMethod) && !"TRANSFERENCIA".equals(paymentMethod))
+            return "Selecciona una forma de pago válida.";
+        long shiftId = ensureOpenShift();
+        ContentValues v = new ContentValues();
+        v.put("shift_id", shiftId);
+        v.put("created_at", System.currentTimeMillis());
+        v.put("description", clean(description));
+        v.put("category", clean(category));
+        v.put("amount", amount);
+        v.put("payment_method", paymentMethod);
+        v.put("note", clean(note));
+        getWritableDatabase().insertOrThrow("expenses", null, v);
+        return "";
+    }
+
+    public synchronized double getShiftExpenseTotal(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getShiftCashExpenses(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shift_id=? AND payment_method='EFECTIVO'", shiftId);
+    }
+
+    public synchronized double getShiftTransferExpenses(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shift_id=? AND payment_method='TRANSFERENCIA'", shiftId);
+    }
+
+    public synchronized double getShiftPurchasePaid(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(cash_amount+transfer_amount),0) FROM purchase_payments WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getPendingPurchaseTotal() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(SUM(balance),0) FROM purchases WHERE balance>0", null)) {
+            return c.moveToFirst() ? c.getDouble(0) : 0d;
+        }
+    }
+
+    public synchronized List<TransactionSummary> getPendingPurchases(int limit) {
+        List<TransactionSummary> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,created_at,supplier,total,cash_paid,transfer_paid,balance FROM purchases " +
+                        "WHERE balance>0 ORDER BY created_at ASC,id ASC LIMIT ?",
+                new String[]{String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                TransactionSummary x = new TransactionSummary();
+                x.id = c.getLong(0);
+                x.createdAt = c.getLong(1);
+                x.party = c.getString(2);
+                x.total = c.getDouble(3);
+                x.cash = c.getDouble(4);
+                x.transfer = c.getDouble(5);
+                x.balance = c.getDouble(6);
+                result.add(x);
+            }
+        }
+        return result;
+    }
+
+    public synchronized List<Movement> getRecentExpenses(long shiftId, int limit) {
+        List<Movement> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT description,payment_method,amount,created_at,category FROM expenses " +
+                        "WHERE shift_id=? ORDER BY created_at DESC,id DESC LIMIT ?",
+                new String[]{String.valueOf(shiftId), String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                Movement x = new Movement();
+                x.productName = c.getString(0);
+                x.type = c.getString(1);
+                x.quantity = c.getDouble(2);
+                x.createdAt = c.getLong(3);
+                x.note = c.getString(4);
+                result.add(x);
+            }
+        }
+        return result;
     }
 
     public synchronized List<TransactionSummary> getRecentSales(long shiftId, int limit) {
@@ -900,7 +1050,9 @@ public final class AppDatabase extends SQLiteOpenHelper {
             db.delete("sale_items", null, null);
             db.delete("sales", null, null);
             db.delete("purchase_items", null, null);
+            db.delete("purchase_payments", null, null);
             db.delete("purchases", null, null);
+            db.delete("expenses", null, null);
             db.delete("bill_counts", null, null);
             db.delete("shift_items", null, null);
             db.delete("shifts", null, null);
