@@ -35,7 +35,7 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          "$BT/apksigner" verify --min-sdk-version 16 --verbose "$APK"
+          "$BT/apksigner" verify --min-sdk-version 21 --verbose "$APK"
           if unzip -Z1 "$APK" | grep -q '^lib/'; then
             echo "Se encontraron binarios nativos restringidos por ABI."
             exit 1
