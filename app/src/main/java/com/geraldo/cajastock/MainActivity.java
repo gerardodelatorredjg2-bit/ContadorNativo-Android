@@ -1,0 +1,1006 @@
+package com.geraldo.cajastock;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.OutputStream;
+import java.text.DecimalFormat;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Interfaz Android nativa. No contiene WebView ni depende de servicios externos.
+ * La información se conserva en SQLite dentro del almacenamiento privado de la app.
+ */
+public class MainActivity extends Activity {
+    private static final String PREFS = "caja_stock_preferences";
+    private static final int EXPORT_REQUEST = 811;
+    private static final String HOME = "home";
+    private static final String INVENTORY = "inventory";
+    private static final String CASH = "cash";
+    private static final String HISTORY = "history";
+    private static final String SETTINGS = "settings";
+
+    private AppDatabase database;
+    private LinearLayout root;
+    private LinearLayout page;
+    private LinearLayout navigation;
+    private String currentTab = HOME;
+    private boolean darkMode = true;
+    private String pendingExport = "";
+    private String pendingExportName = "cierre_turno.txt";
+
+    private final DecimalFormat numberFormat = new DecimalFormat("#,##0.##");
+    private final DecimalFormat moneyFormat = new DecimalFormat("$#,##0.##");
+
+    private int backgroundColor() { return darkMode ? 0xFF101A18 : 0xFFF3F7F5; }
+    private int surfaceColor() { return darkMode ? 0xFF1B2925 : 0xFFFFFFFF; }
+    private int surfaceAltColor() { return darkMode ? 0xFF223630 : 0xFFEAF3EF; }
+    private int textColor() { return darkMode ? 0xFFEAF4EF : 0xFF172D27; }
+    private int mutedColor() { return darkMode ? 0xFFA5B9B0 : 0xFF667A72; }
+    private int borderColor() { return darkMode ? 0xFF354A42 : 0xFFDCE8E2; }
+    private int primaryColor() { return darkMode ? 0xFF52D2B0 : 0xFF137C68; }
+    private int accentTextColor() { return darkMode ? 0xFF9BE7D0 : 0xFF0D6555; }
+    private int dangerColor() { return darkMode ? 0xFFFF9A91 : 0xFFB43D36; }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        database = new AppDatabase(this);
+        database.ensureOpenShift();
+        darkMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("dark_mode", true);
+        buildShell();
+        render();
+    }
+
+    private int dp(float v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private GradientDrawable shape(int color, int stroke, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
+    }
+
+    private LinearLayout horizontal() {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        return h;
+    }
+
+    private LinearLayout.LayoutParams lp(int w, int h) {
+        return new LinearLayout.LayoutParams(w < 0 ? w : dp(w), h < 0 ? h : dp(h));
+    }
+
+    private TextView label(String value, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private void buildShell() {
+        if (Build.VERSION.SDK_INT >= 21) {
+            Window w = getWindow();
+            w.setStatusBarColor(darkMode ? 0xFF0B1412 : 0xFFEAF2EE);
+            w.setNavigationBarColor(darkMode ? 0xFF0B1412 : 0xFFFFFFFF);
+            if (Build.VERSION.SDK_INT >= 23) {
+                w.getDecorView().setSystemUiVisibility(darkMode ? 0 :
+                        (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+            }
+        }
+
+        root = vertical();
+        root.setBackgroundColor(backgroundColor());
+        root.setPadding(dp(16), dp(10), dp(16), dp(8));
+        setContentView(root);
+
+        LinearLayout top = horizontal();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_brand);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        top.addView(logo, lp(48, 48));
+
+        LinearLayout brand = vertical();
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(0, -2, 1);
+        brandLp.leftMargin = dp(11);
+        top.addView(brand, brandLp);
+        brand.addView(label("Caja & Stock", 18, textColor(), true));
+        TextView sub = label("CONTROL DE TURNO E INVENTARIO", 9, mutedColor(), true);
+        sub.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams subLp = lp(-1, -2);
+        subLp.topMargin = dp(3);
+        brand.addView(sub, subLp);
+
+        TextView theme = label(darkMode ? "☼" : "◐", 23, primaryColor(), true);
+        theme.setGravity(Gravity.CENTER);
+        theme.setBackground(shape(surfaceColor(), borderColor(), 14));
+        theme.setOnClickListener(v -> {
+            darkMode = !darkMode;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("dark_mode", darkMode).apply();
+            buildShell();
+            render();
+        });
+        top.addView(theme, lp(46, 42));
+        root.addView(top, lp(-1, 52));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        page = vertical();
+        page.setPadding(0, dp(15), 0, dp(18));
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        scrollLp.topMargin = dp(2);
+        root.addView(scroll, scrollLp);
+
+        navigation = horizontal();
+        navigation.setPadding(dp(5), dp(5), dp(5), dp(5));
+        navigation.setBackground(shape(surfaceColor(), borderColor(), 18));
+        LinearLayout.LayoutParams navLp = lp(-1, 62);
+        navLp.topMargin = dp(8);
+        root.addView(navigation, navLp);
+        renderNavigation();
+    }
+
+    private void renderNavigation() {
+        if (navigation == null) return;
+        navigation.removeAllViews();
+        addNavItem("⌂", "Inicio", HOME);
+        addNavItem("▤", "Stock", INVENTORY);
+        addNavItem("$", "Caja", CASH);
+        addNavItem("◷", "Turnos", HISTORY);
+        addNavItem("⚙", "Ajustes", SETTINGS);
+    }
+
+    private void addNavItem(String icon, String title, String key) {
+        LinearLayout item = vertical();
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(2), dp(3), dp(2), dp(2));
+        boolean active = currentTab.equals(key);
+        item.setBackground(shape(active ? surfaceAltColor() : surfaceColor(), 0, 13));
+        TextView i = label(icon, 19, active ? primaryColor() : mutedColor(), true);
+        i.setGravity(Gravity.CENTER);
+        item.addView(i);
+        TextView t = label(title, 10, active ? accentTextColor() : mutedColor(), active);
+        t.setGravity(Gravity.CENTER);
+        item.addView(t);
+        item.setOnClickListener(v -> {
+            currentTab = key;
+            render();
+        });
+        navigation.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
+    }
+
+    private void render() {
+        page.removeAllViews();
+        if (HOME.equals(currentTab)) renderHome();
+        else if (INVENTORY.equals(currentTab)) renderInventory();
+        else if (CASH.equals(currentTab)) renderCash();
+        else if (HISTORY.equals(currentTab)) renderHistory();
+        else renderSettings();
+        renderNavigation();
+    }
+
+    private void heading(String title, String subtitle) {
+        page.addView(label(title, 25, textColor(), true), lp(-1, -2));
+        TextView hint = label(subtitle, 13, mutedColor(), false);
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(4);
+        page.addView(hint, p);
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = vertical();
+        c.setPadding(dp(15), dp(14), dp(15), dp(14));
+        c.setBackground(shape(surfaceColor(), borderColor(), 18));
+        return c;
+    }
+
+    private void addCard(View view, int topMargin) {
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(topMargin);
+        page.addView(view, p);
+    }
+
+    private Button actionButton(String title, boolean primary, boolean danger) {
+        Button b = new Button(this);
+        b.setText(title);
+        b.setAllCaps(false);
+        b.setTextSize(12);
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setMinHeight(dp(42));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        int bg = primary ? primaryColor() : surfaceAltColor();
+        int fg = primary ? 0xFF062B22 : (danger ? dangerColor() : textColor());
+        b.setTextColor(fg);
+        b.setBackground(shape(bg, primary ? 0 : borderColor(), 12));
+        return b;
+    }
+
+    private EditText input(String hint, boolean decimal) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(14);
+        e.setTextColor(textColor());
+        e.setHintTextColor(mutedColor());
+        e.setPadding(dp(12), dp(9), dp(12), dp(9));
+        e.setBackground(shape(surfaceAltColor(), borderColor(), 12));
+        e.setHint(hint);
+        e.setInputType(decimal
+                ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED
+                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        return e;
+    }
+
+    private void fieldLabel(LinearLayout parent, String title, EditText e) {
+        parent.addView(label(title, 11, mutedColor(), true));
+        LinearLayout.LayoutParams p = lp(-1, 48);
+        p.topMargin = dp(5);
+        parent.addView(e, p);
+    }
+
+    private void addGap(LinearLayout parent, int height) {
+        parent.addView(new View(this), lp(1, height));
+    }
+
+    private String money(double value) { return moneyFormat.format(value); }
+    private String quantity(double value) { return numberFormat.format(value); }
+    private String dateTime(long millis) {
+        if (millis <= 0) return "—";
+        return new SimpleDateFormat("dd MMM yyyy · HH:mm", new Locale("es", "ES")).format(new Date(millis));
+    }
+    private double decimal(String value) {
+        if (value == null || value.trim().isEmpty()) return 0d;
+        try { return Double.parseDouble(value.trim().replace(',', '.')); }
+        catch (Exception e) { return Double.NaN; }
+    }
+    private int integer(String value) {
+        if (value == null || value.trim().isEmpty()) return 0;
+        try { return Math.max(0, (int) Math.floor(Double.parseDouble(value.trim().replace(',', '.')))); }
+        catch (Exception e) { return 0; }
+    }
+    private TextWatcher watcher(java.util.function.Consumer<String> action) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { action.accept(s.toString()); }
+            @Override public void afterTextChanged(Editable s) { }
+        };
+    }
+
+    private void renderHome() {
+        AppDatabase.Shift shift = database.getCurrentShift();
+        heading("Resumen", "El estado de tu negocio, de un vistazo.");
+
+        LinearLayout shiftCard = card();
+        shiftCard.setBackground(shape(darkMode ? 0xFF16493D : 0xFF0F6B5A, 0, 20));
+        shiftCard.addView(label("TURNO ACTIVO", 10, 0xFFBFEBDD, true));
+        LinearLayout row = horizontal();
+        LinearLayout left = vertical();
+        left.addView(label("Turno #" + shift.number, 22, 0xFFFFFFFF, true));
+        TextView started = label("Iniciado " + dateTime(shift.startedAt), 11, 0xFFD6EEE6, false);
+        LinearLayout.LayoutParams startedLp = lp(-1, -2);
+        startedLp.topMargin = dp(4);
+        left.addView(started, startedLp);
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView live = label("● EN CURSO", 10, 0xFFBDEBD9, true);
+        live.setGravity(Gravity.CENTER);
+        live.setPadding(dp(9), dp(8), dp(9), dp(8));
+        live.setBackground(shape(0x332FFFFFF, 0, 20));
+        row.addView(live);
+        LinearLayout.LayoutParams rowLp = lp(-1, -2);
+        rowLp.topMargin = dp(9);
+        shiftCard.addView(row, rowLp);
+        addCard(shiftCard, 15);
+
+        double cash = database.getCashTotal(shift.id);
+        double transfers = shift.transferTotal;
+        LinearLayout stats = horizontal();
+        addStat(stats, "Efectivo", money(cash));
+        addStat(stats, "Transfer.", money(transfers));
+        addStat(stats, "Total caja", money(cash + transfers));
+        addCard(stats, 10);
+
+        LinearLayout quick = vertical();
+        quick.addView(label("Accesos rápidos", 16, textColor(), true));
+        LinearLayout quickRow = horizontal();
+        Button stock = actionButton("＋ Producto / stock", false, false);
+        stock.setOnClickListener(v -> { currentTab = INVENTORY; render(); });
+        Button count = actionButton("Contar efectivo", true, false);
+        count.setOnClickListener(v -> { currentTab = CASH; render(); });
+        quickRow.addView(stock, new LinearLayout.LayoutParams(0, dp(47), 1));
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(0, dp(47), 1);
+        countLp.leftMargin = dp(8);
+        quickRow.addView(count, countLp);
+        LinearLayout.LayoutParams qrLp = lp(-1, -2);
+        qrLp.topMargin = dp(10);
+        quick.addView(quickRow, qrLp);
+        addCard(quick, 18);
+
+        LinearLayout summary = card();
+        summary.addView(label("Inventario", 16, textColor(), true));
+        LinearLayout metrics = horizontal();
+        addMetric(metrics, String.valueOf(database.getProductCount()), "Productos");
+        addMetric(metrics, String.valueOf(database.getLowStockCount()), "Stock bajo");
+        addMetric(metrics, String.valueOf(database.getUncountedCount(shift.id)), "Pendientes de contar");
+        LinearLayout.LayoutParams metLp = lp(-1, -2);
+        metLp.topMargin = dp(12);
+        summary.addView(metrics, metLp);
+        addCard(summary, 12);
+
+        LinearLayout close = card();
+        close.addView(label("Cierre de turno", 16, textColor(), true));
+        close.addView(label("Guarda el efectivo, las transferencias y el resultado del conteo físico. El historial no se mezcla con el turno siguiente.", 12, mutedColor(), false));
+        Button closeButton = actionButton("Finalizar turno", true, false);
+        closeButton.setOnClickListener(v -> confirmCloseShift());
+        LinearLayout.LayoutParams closeLp = lp(-1, 48);
+        closeLp.topMargin = dp(12);
+        close.addView(closeButton, closeLp);
+        addCard(close, 12);
+
+        List<AppDatabase.Movement> recent = database.getRecentMovements(4);
+        if (!recent.isEmpty()) {
+            LinearLayout activity = card();
+            activity.addView(label("Actividad reciente", 16, textColor(), true));
+            for (AppDatabase.Movement m : recent) {
+                LinearLayout line = horizontal();
+                line.setPadding(0, dp(9), 0, dp(9));
+                TextView desc = label(m.type + " · " + m.productName, 12, textColor(), true);
+                line.addView(desc, new LinearLayout.LayoutParams(0, -2, 1));
+                line.addView(label(quantity(m.quantity), 12, accentTextColor(), true));
+                activity.addView(line);
+                View divider = new View(this);
+                divider.setBackgroundColor(borderColor());
+                activity.addView(divider, lp(-1, 1));
+            }
+            addCard(activity, 12);
+        }
+    }
+
+    private void addStat(LinearLayout parent, String title, String value) {
+        LinearLayout c = vertical();
+        c.setPadding(dp(10), dp(12), dp(8), dp(12));
+        c.setBackground(shape(surfaceColor(), borderColor(), 14));
+        c.addView(label(title.toUpperCase(Locale.ROOT), 9, mutedColor(), true));
+        TextView amount = label(value, 15, primaryColor(), true);
+        LinearLayout.LayoutParams amountLp = lp(-1, -2);
+        amountLp.topMargin = dp(7);
+        c.addView(amount, amountLp);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.leftMargin = dp(3);
+        p.rightMargin = dp(3);
+        parent.addView(c, p);
+    }
+
+    private void addMetric(LinearLayout parent, String value, String caption) {
+        LinearLayout c = vertical();
+        c.setGravity(Gravity.CENTER);
+        c.addView(label(value, 21, primaryColor(), true));
+        TextView t = label(caption, 10, mutedColor(), false);
+        t.setGravity(Gravity.CENTER);
+        c.addView(t);
+        parent.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private void confirmCloseShift() {
+        AppDatabase.Shift shift = database.getCurrentShift();
+        int pending = database.getUncountedCount(shift.id);
+        double cash = database.getCashTotal(shift.id);
+        double transfer = shift.transferTotal;
+        String message = "Turno #" + shift.number + "\n\n" +
+                "Efectivo contado: " + money(cash) + "\n" +
+                "Transferencias: " + money(transfer) + "\n" +
+                "Total de caja: " + money(cash + transfer) + "\n\n" +
+                "Productos sin conteo físico: " + pending + "\n\n" +
+                (pending > 0
+                        ? "Los productos sin conteo se guardarán con su stock registrado y no se estimarán como vendidos. Puedes volver atrás y contarlos."
+                        : "Se han contado todos los productos activos.") +
+                "\n\nAl cerrar, se guardará el informe y comenzará un turno nuevo.";
+        new AlertDialog.Builder(this)
+                .setTitle("Revisar cierre")
+                .setMessage(message)
+                .setNegativeButton("Volver", null)
+                .setPositiveButton("Cerrar turno", (d, w) -> {
+                    long closed = database.closeCurrentShift();
+                    AppDatabase.Shift saved = database.getShift(closed);
+                    AppDatabase.Shift next = database.getCurrentShift();
+                    new AlertDialog.Builder(this)
+                            .setTitle("Turno guardado")
+                            .setMessage("El turno #" + (saved == null ? "—" : saved.number) +
+                                    " se guardó en el historial.\n\nAhora está abierto el turno #" + next.number + ".")
+                            .setPositiveButton("Continuar", (dialog, which) -> { currentTab = HOME; render(); })
+                            .setNeutralButton("Ver cierre", (dialog, which) -> showShiftDetails(closed))
+                            .show();
+                }).show();
+    }
+
+    private void renderInventory() {
+        heading("Inventario", "Catálogo, existencias y movimientos del turno actual.");
+        AppDatabase.Shift shift = database.getCurrentShift();
+        LinearLayout tools = horizontal();
+        EditText search = input("Buscar producto, categoría o código", false);
+        tools.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button add = actionButton("＋ Añadir", true, false);
+        LinearLayout.LayoutParams addLp = lp(-2, 48);
+        addLp.leftMargin = dp(8);
+        tools.addView(add, addLp);
+        add.setOnClickListener(v -> showProductDialog(null));
+        LinearLayout.LayoutParams toolsLp = lp(-1, -2);
+        toolsLp.topMargin = dp(13);
+        page.addView(tools, toolsLp);
+
+        LinearLayout filterStats = horizontal();
+        filterStats.addView(label(database.getProductCount() + " productos", 11, mutedColor(), true));
+        TextView low = label(database.getLowStockCount() + " con stock bajo", 11, dangerColor(), true);
+        low.setGravity(Gravity.RIGHT);
+        filterStats.addView(low, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams fsLp = lp(-1, -2);
+        fsLp.topMargin = dp(12);
+        page.addView(filterStats, fsLp);
+
+        LinearLayout list = vertical();
+        LinearLayout.LayoutParams listLp = lp(-1, -2);
+        listLp.topMargin = dp(5);
+        page.addView(list, listLp);
+        renderProductList(list, "");
+        search.addTextChangedListener(watcher(q -> renderProductList(list, q)));
+    }
+
+    private void renderProductList(LinearLayout list, String query) {
+        list.removeAllViews();
+        List<AppDatabase.Product> products = database.getProducts(query);
+        if (products.isEmpty()) {
+            LinearLayout empty = card();
+            empty.setGravity(Gravity.CENTER);
+            TextView art = label("▤", 36, primaryColor(), true);
+            art.setGravity(Gravity.CENTER);
+            empty.addView(art);
+            TextView title = label(query == null || query.trim().isEmpty()
+                    ? "Tu inventario comienza aquí" : "No se encontraron productos", 16, textColor(), true);
+            title.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams titleLp = lp(-1, -2);
+            titleLp.topMargin = dp(8);
+            empty.addView(title, titleLp);
+            TextView detail = label(query == null || query.trim().isEmpty()
+                    ? "Todavía no hay productos. Añade los tuyos para empezar. No cargamos artículos de ejemplo."
+                    : "Prueba con otro nombre, categoría o código.", 12, mutedColor(), false);
+            detail.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams detailLp = lp(-1, -2);
+            detailLp.topMargin = dp(5);
+            empty.addView(detail, detailLp);
+            Button create = actionButton("Añadir primer producto", true, false);
+            create.setOnClickListener(v -> showProductDialog(null));
+            LinearLayout.LayoutParams createLp = lp(-1, 46);
+            createLp.topMargin = dp(14);
+            empty.addView(create, createLp);
+            LinearLayout.LayoutParams p = lp(-1, -2);
+            p.topMargin = dp(12);
+            list.addView(empty, p);
+            return;
+        }
+
+        for (AppDatabase.Product product : products) {
+            LinearLayout item = card();
+            LinearLayout top = horizontal();
+            LinearLayout titleGroup = vertical();
+            titleGroup.addView(label(product.name, 15, textColor(), true));
+            String detail = (product.category.isEmpty() ? "Sin categoría" : product.category) +
+                    "  ·  " + (product.barcode.isEmpty() ? product.unit : product.barcode);
+            TextView meta = label(detail, 10, mutedColor(), false);
+            LinearLayout.LayoutParams metaLp = lp(-1, -2);
+            metaLp.topMargin = dp(3);
+            titleGroup.addView(meta, metaLp);
+            top.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1));
+            Button edit = actionButton("Editar", false, false);
+            top.addView(edit, lp(-2, 38));
+            edit.setOnClickListener(v -> showProductDialog(database.getProduct(product.id)));
+            item.addView(top);
+
+            LinearLayout values = horizontal();
+            values.setPadding(dp(10), dp(9), dp(10), dp(9));
+            values.setBackground(shape(surfaceAltColor(), 0, 12));
+            LinearLayout stockBox = vertical();
+            stockBox.addView(label("STOCK ACTUAL", 9, mutedColor(), true));
+            stockBox.addView(label(quantity(product.stock) + " " + product.unit, 17,
+                    product.minStock > 0 && product.stock <= product.minStock ? dangerColor() : primaryColor(), true));
+            values.addView(stockBox, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout priceBox = vertical();
+            priceBox.setGravity(Gravity.RIGHT);
+            priceBox.addView(label("PRECIO", 9, mutedColor(), true));
+            priceBox.addView(label(money(product.price), 16, textColor(), true));
+            values.addView(priceBox, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams valuesLp = lp(-1, -2);
+            valuesLp.topMargin = dp(11);
+            item.addView(values, valuesLp);
+
+            LinearLayout actions = horizontal();
+            Button entry = actionButton("+ Entrada", false, false);
+            Button waste = actionButton("− Merma", false, true);
+            Button count = actionButton("Contar", true, false);
+            actions.addView(entry, new LinearLayout.LayoutParams(0, dp(40), 1));
+            LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, dp(40), 1);
+            w.leftMargin = dp(6);
+            actions.addView(waste, w);
+            LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(0, dp(40), 1);
+            c.leftMargin = dp(6);
+            actions.addView(count, c);
+            LinearLayout.LayoutParams actionLp = lp(-1, -2);
+            actionLp.topMargin = dp(10);
+            item.addView(actions, actionLp);
+            entry.setOnClickListener(v -> showMovementDialog(product, "ENTRADA"));
+            waste.setOnClickListener(v -> showMovementDialog(product, "MERMA"));
+            count.setOnClickListener(v -> showCountDialog(product));
+            LinearLayout.LayoutParams itemLp = lp(-1, -2);
+            itemLp.topMargin = dp(10);
+            list.addView(item, itemLp);
+        }
+    }
+
+    private void showProductDialog(AppDatabase.Product original) {
+        boolean editing = original != null;
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(8), dp(4), dp(4));
+        EditText name = input("Ej. Arroz", false);
+        EditText category = input("Ej. Abarrotes", false);
+        EditText unit = input("ud, kg, caja, litro…", false);
+        EditText barcode = input("Código de barras (opcional)", false);
+        EditText price = input("0", true);
+        EditText minimum = input("0", true);
+        EditText initial = input("0", true);
+
+        if (editing) {
+            name.setText(original.name);
+            category.setText(original.category);
+            unit.setText(original.unit);
+            barcode.setText(original.barcode);
+            price.setText(decimalString(original.price));
+            minimum.setText(decimalString(original.minStock));
+        } else {
+            unit.setText("ud");
+            price.setText("0");
+            minimum.setText("0");
+            initial.setText("0");
+        }
+
+        fieldLabel(form, "Nombre del producto *", name);
+        addGap(form, 9);
+        fieldLabel(form, "Categoría", category);
+        addGap(form, 9);
+        fieldLabel(form, "Unidad", unit);
+        addGap(form, 9);
+        fieldLabel(form, "Código / referencia (opcional)", barcode);
+        addGap(form, 9);
+        fieldLabel(form, "Precio de venta", price);
+        addGap(form, 9);
+        fieldLabel(form, "Aviso de stock bajo", minimum);
+        if (!editing) {
+            addGap(form, 9);
+            fieldLabel(form, "Existencia inicial", initial);
+        }
+
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(false);
+        scroller.addView(form, new ScrollView.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(editing ? "Editar producto" : "Nuevo producto")
+                .setView(scroller)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton(editing ? "Guardar cambios" : "Crear producto", null)
+                .setNeutralButton(editing ? "Archivar" : null, null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String productName = name.getText().toString().trim();
+                double p = decimal(price.getText().toString());
+                double min = decimal(minimum.getText().toString());
+                double start = editing ? 0d : decimal(initial.getText().toString());
+                if (productName.isEmpty()) {
+                    name.setError("Escribe un nombre");
+                    return;
+                }
+                if (Double.isNaN(p) || Double.isNaN(min) || Double.isNaN(start) || p < 0 || min < 0 || start < 0) {
+                    Toast.makeText(this, "Revisa los campos numéricos.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (editing) {
+                    original.name = productName;
+                    original.category = category.getText().toString().trim();
+                    original.unit = unit.getText().toString().trim();
+                    original.barcode = barcode.getText().toString().trim();
+                    original.price = p;
+                    original.minStock = min;
+                    database.updateProduct(original);
+                } else {
+                    database.addProduct(productName, category.getText().toString(), unit.getText().toString(),
+                            barcode.getText().toString(), p, min, start);
+                }
+                dialog.dismiss();
+                render();
+            });
+            if (editing) {
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                        new AlertDialog.Builder(this)
+                                .setTitle("Archivar producto")
+                                .setMessage("«" + original.name + "» dejará de aparecer en el inventario activo. Los cierres anteriores se conservarán.")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Archivar", (dd, ww) -> {
+                                    database.archiveProduct(original.id);
+                                    dialog.dismiss();
+                                    render();
+                                }).show());
+            }
+        });
+        dialog.show();
+    }
+
+    private String decimalString(double v) {
+        if (Math.abs(v - Math.rint(v)) < 0.0000001d) return String.valueOf(Math.round(v));
+        return String.valueOf(v);
+    }
+
+    private void showMovementDialog(AppDatabase.Product product, String type) {
+        boolean entry = "ENTRADA".equals(type);
+        LinearLayout form = vertical();
+        form.setPadding(dp(3), dp(5), dp(3), 0);
+        form.addView(label(product.name, 14, textColor(), true));
+        addGap(form, 8);
+        EditText qty = input("Cantidad", true);
+        EditText note = input("Motivo o nota (opcional)", false);
+        fieldLabel(form, entry ? "Cantidad que entra" : "Cantidad de merma", qty);
+        addGap(form, 9);
+        fieldLabel(form, "Nota", note);
+        new AlertDialog.Builder(this)
+                .setTitle(entry ? "Registrar entrada" : "Registrar merma")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar movimiento", (d, w) -> {
+                    double amount = decimal(qty.getText().toString());
+                    if (!(amount > 0) || Double.isInfinite(amount) || Double.isNaN(amount)) {
+                        Toast.makeText(this, "Introduce una cantidad mayor que cero.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String result = database.recordMovement(product.id, type, amount, note.getText().toString());
+                    if (!result.isEmpty()) {
+                        Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "Movimiento guardado.", Toast.LENGTH_SHORT).show();
+                    }
+                    render();
+                }).show();
+    }
+
+    private void showCountDialog(AppDatabase.Product product) {
+        LinearLayout form = vertical();
+        form.setPadding(dp(3), dp(5), dp(3), 0);
+        form.addView(label("Stock registrado: " + quantity(product.stock) + " " + product.unit, 12, mutedColor(), false));
+        addGap(form, 8);
+        EditText count = input("Cantidad contada", true);
+        count.setText(decimalString(product.stock));
+        fieldLabel(form, "Existencia física real", count);
+        new AlertDialog.Builder(this)
+                .setTitle("Conteo físico")
+                .setMessage("Escribe lo que tienes realmente. El cierre calculará las unidades vendidas a partir de esta cifra.")
+                .setView(form)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar conteo", (d, w) -> {
+                    double value = decimal(count.getText().toString());
+                    if (Double.isNaN(value) || value < 0 || Double.isInfinite(value)) {
+                        Toast.makeText(this, "Introduce una existencia válida.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String result = database.setPhysicalCount(product.id, value);
+                    if (!result.isEmpty()) Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+                    else Toast.makeText(this, "Conteo guardado.", Toast.LENGTH_SHORT).show();
+                    render();
+                }).show();
+    }
+
+    private void renderCash() {
+        AppDatabase.Shift shift = database.getCurrentShift();
+        heading("Caja", "Cuenta billetes y añade pagos por transferencia.");
+        LinearLayout top = horizontal();
+        LinearLayout shiftBox = vertical();
+        shiftBox.addView(label("TURNO ACTUAL", 9, mutedColor(), true));
+        shiftBox.addView(label("Turno #" + shift.number, 14, textColor(), true));
+        top.addView(shiftBox, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(label(dateTime(shift.startedAt), 10, mutedColor(), false));
+        LinearLayout.LayoutParams topLp = lp(-1, -2);
+        topLp.topMargin = dp(12);
+        page.addView(top, topLp);
+
+        LinearLayout billCard = card();
+        LinearLayout header = horizontal();
+        header.addView(label("Denominación", 10, mutedColor(), true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView qTitle = label("Cantidad", 10, mutedColor(), true);
+        qTitle.setGravity(Gravity.CENTER);
+        header.addView(qTitle, new LinearLayout.LayoutParams(0, -2, 0.85f));
+        TextView sTitle = label("Subtotal", 10, mutedColor(), true);
+        sTitle.setGravity(Gravity.RIGHT);
+        header.addView(sTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        billCard.addView(header);
+        LinearLayout rows = vertical();
+        LinearLayout.LayoutParams rowsLp = lp(-1, -2);
+        rowsLp.topMargin = dp(8);
+        billCard.addView(rows, rowsLp);
+        TextView cashTotal = label("Efectivo: " + money(database.getCashTotal(shift.id)), 17, primaryColor(), true);
+        LinearLayout.LayoutParams cashLp = lp(-1, -2);
+        cashLp.topMargin = dp(10);
+        billCard.addView(cashTotal, cashLp);
+
+        final EditText[] qtyInputs = new EditText[AppDatabase.DENOMINATIONS.length];
+        final TextView[] subtotalViews = new TextView[AppDatabase.DENOMINATIONS.length];
+        for (int i = 0; i < AppDatabase.DENOMINATIONS.length; i++) {
+            final int index = i;
+            final long denomination = AppDatabase.DENOMINATIONS[i];
+            LinearLayout row = horizontal();
+            row.setPadding(0, dp(5), 0, dp(5));
+            TextView den = label(money(denomination), 13, textColor(), true);
+            row.addView(den, new LinearLayout.LayoutParams(0, dp(42), 1));
+            EditText qty = input("0", false);
+            qty.setInputType(InputType.TYPE_CLASS_NUMBER);
+            qty.setGravity(Gravity.CENTER);
+            qty.setText(String.valueOf(database.getBillQuantity(shift.id, denomination)));
+            row.addView(qty, new LinearLayout.LayoutParams(0, dp(42), 0.85f));
+            TextView subtotal = label(money(0), 12, mutedColor(), true);
+            subtotal.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            row.addView(subtotal, new LinearLayout.LayoutParams(0, dp(42), 1));
+            rows.addView(row);
+            View divider = new View(this);
+            divider.setBackgroundColor(borderColor());
+            rows.addView(divider, lp(-1, 1));
+            qtyInputs[index] = qty;
+            subtotalViews[index] = subtotal;
+        }
+
+        Runnable updateCash = () -> {
+            double total = 0d;
+            for (int i = 0; i < AppDatabase.DENOMINATIONS.length; i++) {
+                int q = integer(qtyInputs[i].getText().toString());
+                long denom = AppDatabase.DENOMINATIONS[i];
+                total += q * denom;
+                subtotalViews[i].setText(money(q * denom));
+                database.setBillQuantity(shift.id, denom, q);
+            }
+            cashTotal.setText("Efectivo: " + money(total));
+            updateCashGrand(shift.id);
+        };
+        for (EditText qty : qtyInputs) {
+            qty.addTextChangedListener(watcher(q -> updateCash.run()));
+        }
+        addCard(billCard, 13);
+
+        LinearLayout payments = card();
+        payments.addView(label("Otros pagos", 16, textColor(), true));
+        addGap(payments, 6);
+        EditText transfers = input("Total de transferencias", true);
+        transfers.setText(decimalString(shift.transferTotal));
+        fieldLabel(payments, "Transferencias / pagos digitales", transfers);
+        TextView transferHint = label("Introduce el importe total recibido fuera de efectivo.", 10, mutedColor(), false);
+        LinearLayout.LayoutParams hintLp = lp(-1, -2);
+        hintLp.topMargin = dp(5);
+        payments.addView(transferHint, hintLp);
+        TextView grand = label("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + shift.transferTotal), 19, primaryColor(), true);
+        LinearLayout.LayoutParams grandLp = lp(-1, -2);
+        grandLp.topMargin = dp(12);
+        payments.addView(grand, grandLp);
+        transfers.addTextChangedListener(watcher(q -> {
+            double value = decimal(q);
+            if (!Double.isNaN(value) && !Double.isInfinite(value)) {
+                database.setTransferTotal(shift.id, Math.max(0, value));
+                grand.setText("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + Math.max(0, value)));
+                updateHomeQuickTotals();
+            }
+        }));
+        addCard(payments, 12);
+        updateCashGrand(shift.id);
+    }
+
+    private void updateCashGrand(long shiftId) {
+        // El texto del total general se actualiza en el formulario de pagos.
+        // Los subtotales y el total de efectivo quedan persistidos por denominación.
+    }
+
+    private void updateHomeQuickTotals() {
+        if (CASH.equals(currentTab)) return;
+    }
+
+    private void renderHistory() {
+        heading("Turnos", "Cada cierre queda guardado por separado.");
+        List<AppDatabase.Shift> shifts = database.getClosedShifts();
+        if (shifts.isEmpty()) {
+            LinearLayout empty = card();
+            empty.setGravity(Gravity.CENTER);
+            empty.addView(label("◷", 34, primaryColor(), true));
+            TextView title = label("Todavía no hay cierres", 16, textColor(), true);
+            title.setGravity(Gravity.CENTER);
+            empty.addView(title);
+            TextView hint = label("Cuando finalices tu primer turno, aquí aparecerán sus totales y su informe.", 12, mutedColor(), false);
+            hint.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams p = lp(-1, -2);
+            p.topMargin = dp(6);
+            empty.addView(hint, p);
+            addCard(empty, 14);
+            return;
+        }
+        for (AppDatabase.Shift shift : shifts) {
+            LinearLayout item = card();
+            LinearLayout top = horizontal();
+            LinearLayout titleGroup = vertical();
+            titleGroup.addView(label("Turno #" + shift.number, 16, textColor(), true));
+            TextView date = label(dateTime(shift.startedAt) + "  →  " + dateTime(shift.endedAt), 10, mutedColor(), false);
+            LinearLayout.LayoutParams dateLp = lp(-1, -2);
+            dateLp.topMargin = dp(3);
+            titleGroup.addView(date, dateLp);
+            top.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView total = label(money(shift.grandTotal), 16, primaryColor(), true);
+            top.addView(total);
+            item.addView(top);
+
+            LinearLayout summary = horizontal();
+            summary.addView(label("Efectivo " + money(shift.cashTotal), 11, mutedColor(), false),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            summary.addView(label("Transfer. " + money(shift.transferTotal), 11, mutedColor(), false),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams summaryLp = lp(-1, -2);
+            summaryLp.topMargin = dp(10);
+            item.addView(summary, summaryLp);
+            item.addView(label("Ventas estimadas por inventario: " + money(shift.inventorySales), 11, accentTextColor(), true));
+
+            LinearLayout actions = horizontal();
+            Button details = actionButton("Ver informe", true, false);
+            Button export = actionButton("Exportar TXT", false, false);
+            actions.addView(details, new LinearLayout.LayoutParams(0, dp(42), 1));
+            LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+            exportLp.leftMargin = dp(7);
+            actions.addView(export, exportLp);
+            LinearLayout.LayoutParams actionsLp = lp(-1, -2);
+            actionsLp.topMargin = dp(10);
+            item.addView(actions, actionsLp);
+            details.setOnClickListener(v -> showShiftDetails(shift.id));
+            export.setOnClickListener(v -> exportShift(shift.id));
+            addCard(item, 10);
+        }
+    }
+
+    private void showShiftDetails(long shiftId) {
+        AppDatabase.Shift shift = database.getShift(shiftId);
+        if (shift == null) return;
+        String report = database.buildReport(shiftId);
+        ScrollView scroll = new ScrollView(this);
+        TextView text = label(report, 12, textColor(), false);
+        text.setPadding(dp(14), dp(12), dp(14), dp(12));
+        scroll.addView(text);
+        new AlertDialog.Builder(this)
+                .setTitle("Cierre del turno #" + shift.number)
+                .setView(scroll)
+                .setPositiveButton("Cerrar", null)
+                .setNeutralButton("Exportar TXT", (d, w) -> exportShift(shiftId))
+                .show();
+    }
+
+    private void exportShift(long shiftId) {
+        AppDatabase.Shift s = database.getShift(shiftId);
+        if (s == null) return;
+        pendingExport = database.buildReport(shiftId);
+        pendingExportName = "cierre_turno_" + s.number + ".txt";
+        try {
+            if (Build.VERSION.SDK_INT >= 19) {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TITLE, pendingExportName);
+                startActivityForResult(intent, EXPORT_REQUEST);
+            } else {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_SUBJECT, "Cierre de turno #" + s.number);
+                share.putExtra(Intent.EXTRA_TEXT, pendingExport);
+                startActivity(Intent.createChooser(share, "Guardar o compartir informe"));
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo abrir la opción de exportación.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_REQUEST && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new IllegalStateException("No se pudo abrir el archivo");
+                out.write(pendingExport.getBytes("UTF-8"));
+                Toast.makeText(this, "Informe exportado.", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Error al guardar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void renderSettings() {
+        heading("Ajustes", "Preferencias y datos guardados en este dispositivo.");
+        LinearLayout appearance = card();
+        appearance.addView(label("Apariencia", 16, textColor(), true));
+        CheckBox dark = new CheckBox(this);
+        dark.setText("Usar tema oscuro");
+        dark.setTextColor(textColor());
+        dark.setButtonTintList(android.content.res.ColorStateList.valueOf(primaryColor()));
+        dark.setChecked(darkMode);
+        LinearLayout.LayoutParams checkLp = lp(-1, 48);
+        checkLp.topMargin = dp(6);
+        appearance.addView(dark, checkLp);
+        dark.setOnCheckedChangeListener((button, checked) -> {
+            darkMode = checked;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("dark_mode", checked).apply();
+            buildShell();
+            currentTab = SETTINGS;
+            render();
+        });
+        addCard(appearance, 14);
+
+        LinearLayout storage = card();
+        storage.addView(label("Almacenamiento", 16, textColor(), true));
+        storage.addView(label("Productos, movimientos, conteos y cierres se guardan en una base SQLite privada. No se crea una cuenta y no se necesita Internet.", 12, mutedColor(), false));
+        addCard(storage, 10);
+
+        LinearLayout reset = card();
+        reset.addView(label("Reiniciar aplicación", 16, dangerColor(), true));
+        reset.addView(label("Borra el catálogo, los conteos, los movimientos y el historial de turnos. La acción no se puede deshacer.", 12, mutedColor(), false));
+        Button wipe = actionButton("Borrar todos los datos", false, true);
+        LinearLayout.LayoutParams wipeLp = lp(-1, 46);
+        wipeLp.topMargin = dp(11);
+        reset.addView(wipe, wipeLp);
+        wipe.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("¿Borrar todo?")
+                .setMessage("Se eliminarán todos los productos, movimientos y cierres guardados. La aplicación comenzará vacía con un turno nuevo.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar datos", (d, w) -> {
+                    database.resetAllData();
+                    Toast.makeText(this, "Datos reiniciados. Inventario vacío.", Toast.LENGTH_LONG).show();
+                    currentTab = HOME;
+                    render();
+                }).show());
+        addCard(reset, 10);
+
+        LinearLayout about = card();
+        about.addView(label("Caja & Stock · 1.0", 14, textColor(), true));
+        about.addView(label("Aplicación Android nativa · Uso sin conexión · Datos locales · Sin WebView", 11, mutedColor(), false));
+        addCard(about, 10);
+    }
+}
