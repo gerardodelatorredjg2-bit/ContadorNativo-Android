@@ -1037,7 +1037,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
             if (q > 0) b.append("$").append(d).append(" x ").append(q).append(" = $").append(d * q).append("\n");
         }
         b.append("Efectivo contado: $").append(shift.cashTotal).append("\n");
-        b.append("Transferencias totales: $").append(shift.transferTotal).append("\n");
+        b.append("Saldo neto por transferencia: $").append(shift.transferTotal).append("\n");
         b.append("Transferencias recibidas por ventas: $").append(getShiftTransferSales(shiftId)).append("\n");
         b.append("Pagos a proveedores por transferencia: $").append(getShiftTransferPurchasePaid(shiftId)).append("\n");
         b.append("Gastos operativos por transferencia: $").append(getShiftTransferExpenses(shiftId)).append("\n");
