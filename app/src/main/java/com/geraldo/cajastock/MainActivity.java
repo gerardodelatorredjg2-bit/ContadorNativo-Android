@@ -1304,8 +1304,9 @@ public class MainActivity extends Activity {
 
     private void renderMore() {
         heading("Más opciones", "Herramientas de caja y administración del negocio.");
-        addMoreOption("Caja", "Conteo de billetes, monedas y transferencias declaradas.", "$", CASH);
+        addMoreOption("Caja", "Conteo de efectivo, transferencias y salidas de dinero.", "$", CASH);
         addMoreOption("Turnos e informes", "Cierres guardados, detalles y exportación de informes.", "◷", HISTORY);
+        addMoreOption("Ayuda", "Aprende a usar Ventas, Compras, Stock, Caja y Turnos.", "?", HELP);
         addMoreOption("Ajustes", "Apariencia, almacenamiento local y reinicio de datos.", "⚙", SETTINGS);
     }
 
@@ -1324,6 +1325,64 @@ public class MainActivity extends Activity {
         item.addView(row);
         item.setOnClickListener(v -> { currentTab = target; render(); });
         addCard(item, 10);
+    }
+
+    private void renderHelp() {
+        heading("Ayuda", "Guía rápida para llevar el negocio sin duplicar cobros ni movimientos.");
+
+        LinearLayout guide = card();
+        addHelpSection(guide, "1. Primeros pasos · Stock",
+                "Antes de vender o comprar, registra cada artículo en Stock → Añadir. " +
+                "Pon nombre, unidad, precio de venta, coste de compra, aviso de stock bajo y existencia inicial. " +
+                "No se cargan productos de ejemplo.");
+        addHelpSection(guide, "2. Registrar una compra",
+                "Entra en Compras, busca un producto ya registrado y añádelo con la cantidad recibida y su coste por unidad. " +
+                "Elige Efectivo, Transferencia o Dejar pendiente y confirma. La mercancía se suma al inventario una sola vez. " +
+                "Si queda pendiente, aparece abajo en Saldos pendientes a proveedores y puedes abonarla después.");
+        addHelpSection(guide, "3. Registrar una venta",
+                "En Ventas, busca el producto y pulsa Añadir. Indica la cantidad y revisa el precio unitario. " +
+                "En Cobro, toca Efectivo o Transferencia. La aplicación registra automáticamente el total en el método elegido; " +
+                "no tienes que escribir importes ni ceros. Al confirmar, descuenta las unidades del stock. " +
+                "No permite vender más unidades de las disponibles.");
+        addHelpSection(guide, "4. Movimientos de inventario",
+                "En Stock puedes registrar entradas adicionales, mermas y conteos físicos. " +
+                "Usa Conteo para introducir lo que tienes realmente. Las ventas registradas se guardan aparte y no se deben volver " +
+                "a descontar manualmente con una merma.");
+        addHelpSection(guide, "5. Caja · Entradas y salidas",
+                "Cuenta el efectivo real con las denominaciones. Las transferencias de las ventas se suman automáticamente; " +
+                "el campo de otras transferencias sirve solo para entradas que no sean ventas registradas. " +
+                "Los pagos a proveedores son salidas de dinero por mercancía; aparecen separados de los gastos operativos " +
+                "(transporte, electricidad, limpieza y similares). Por eso los gastos operativos pueden marcar 0 aunque hayas " +
+                "pagado una compra: el pago al proveedor aparece en su propia línea.");
+        addHelpSection(guide, "6. Gastos y pagos a proveedores",
+                "Usa Registrar gasto para salidas como transporte o electricidad. No registres la compra de mercancía como gasto " +
+                "operativo: se registra desde Compras. Si una compra quedó pendiente, usa Abonar y selecciona el método de pago.");
+        addHelpSection(guide, "7. Cerrar un turno",
+                "Antes de cerrar, cuenta el efectivo y, si puedes, haz el conteo físico de los productos. Revisa ventas, compras, " +
+                "pagos a proveedores, gastos operativos y saldos pendientes. Al cerrar, se guarda el informe y se abre el siguiente turno. " +
+                "Después puedes consultar o exportar el cierre desde Más → Turnos e informes.");
+        addHelpSection(guide, "8. Datos y privacidad",
+                "La información se guarda localmente en el almacenamiento privado de esta aplicación. No hay sincronización en la nube. " +
+                "Exporta los informes de los turnos importantes y conserva esos archivos. No uses Reiniciar datos salvo que quieras borrar " +
+                "el catálogo, movimientos y cierres guardados.");
+        addCard(guide, 12);
+    }
+
+    private void addHelpSection(LinearLayout parent, String title, String body) {
+        TextView heading = label(title, 14, textColor(), true);
+        LinearLayout.LayoutParams headingLp = lp(-1, -2);
+        headingLp.topMargin = dp(12);
+        parent.addView(heading, headingLp);
+        TextView detail = label(body, 12, mutedColor(), false);
+        detail.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams detailLp = lp(-1, -2);
+        detailLp.topMargin = dp(5);
+        parent.addView(detail, detailLp);
+        View divider = new View(this);
+        divider.setBackgroundColor(borderColor());
+        LinearLayout.LayoutParams dividerLp = lp(-1, 1);
+        dividerLp.topMargin = dp(10);
+        parent.addView(divider, dividerLp);
     }
 
     private void renderCash() {
