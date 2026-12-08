@@ -2,55 +2,960 @@ package com.geraldo.contadornativo;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.view.Gravity;
-import android.os.Bundle;
-import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Typeface;
-import android.view.View;
-import android.widget.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
-import java.util.*;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.OutputStream;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Aplicación 100 % nativa. No utiliza WebView ni necesita conexión a Internet.
+ * Todos los datos se guardan en el almacenamiento privado de esta aplicación.
+ */
 public class MainActivity extends Activity {
-    private final int[] bills={100,50,20,10,5,1};
-    private final EditText[] counts=new EditText[bills.length];
-    private TextView totalView;
-    private SharedPreferences prefs;
-    private LinearLayout root;
-    private final ArrayList<EditText[]> products=new ArrayList<>();
-    private final String[] initial={"Producto 1","Producto 2","Producto 3","Producto 4","Producto 5","Producto 6","Producto 7","Producto 8","Producto 9","Producto 10"};
+    private static final String PREFS = "contador_nativo_datos";
+    private static final String KEY_BILLS = "bills";
+    private static final String KEY_INVENTORY = "inventory";
+    private static final int CREATE_EXPORT = 701;
+    private static final long[] DENOMINATIONS = {20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5};
 
-    @Override public void onCreate(Bundle b){super.onCreate(b); prefs=getSharedPreferences("contador",MODE_PRIVATE); build();}
-    private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-    private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff202938);return t;}
-    private EditText input(String hint,String key){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setHint(hint);e.setInputType(2);e.setText(prefs.getString(key,""));e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){} public void onTextChanged(CharSequence s,int st,int before,int count){prefs.edit().putString(key,s.toString()).apply();updateTotal();} public void afterTextChanged(Editable x){}});return e;}
-    private void build(){
-        ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(18),dp(18),dp(28));root.setBackgroundColor(0xfff3f5f8);sc.addView(root);setContentView(sc);
-        TextView title=label("CONTADOR Y CUADRE",24);title.setTypeface(null,Typeface.BOLD);root.addView(title);
-        TextView sub=label("Control de billetes, inventario y traspasos",14);sub.setPadding(0,dp(4),0,dp(18));root.addView(sub);
-        section("CONTADOR DE BILLETES");
-        for(int i=0;i<bills.length;i++){LinearLayout row=new LinearLayout(this);row.setGravity( Gravity.CENTER_VERTICAL );row.setPadding(0,dp(2),0,dp(2));TextView v=label("$"+bills[i],18);v.setTypeface(null,Typeface.BOLD);row.addView(v,new LinearLayout.LayoutParams(0,dp(52),1));EditText e=input("Cantidad","bill_"+bills[i]);e.setHint("0");row.addView(e,new LinearLayout.LayoutParams(dp(120),dp(52)));counts[i]=e;root.addView(row);}
-        totalView=label("TOTAL: $0",23);totalView.setTypeface(null,Typeface.BOLD);totalView.setPadding(0,dp(12),0,dp(18));root.addView(totalView);updateTotal();
-        section("INVENTARIO — DÍA 1 Y DÍA 2");
-        TextView note=label("Introduce el producto, las existencias iniciales y las cantidades vendidas. Los datos se guardan automáticamente.",13);root.addView(note);
-        for(int i=0;i<initial.length;i++) addProduct(initial[i],i);
-        Button add=new Button(this);add.setText("＋ Añadir producto");add.setOnClickListener(v->addProduct("Nuevo producto",products.size()));root.addView(add);
-        Button summary=new Button(this);summary.setText("Ver resumen");summary.setOnClickListener(v->showSummary());root.addView(summary);
-        Button clear=new Button(this);clear.setText("Limpiar contador de billetes");clear.setOnClickListener(v->{for(EditText e:counts)e.setText("");});root.addView(clear);
+    private final NumberFormat numberFormat = NumberFormat.getIntegerInstance(new Locale("es", "CO"));
+    private final Map<Long, String> billData = new HashMap<>();
+    private final List<Product> inventory = new ArrayList<>();
+
+    private LinearLayout root;
+    private LinearLayout content;
+    private TextView footerCaption;
+    private TextView footerSub;
+    private TextView footerNumber;
+    private String activeView = "bills";
+    private String activeDay = "day1";
+    private boolean showHidden = false;
+    private String exportText = "";
+
+    private static class DayData {
+        String initial = "";
+        String entries = "";
+        String breaks = "";
+        String sold = "";
+        String price = "";
+        String finalOverride = "";
+
+        JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("initial", initial);
+                o.put("entries", entries);
+                o.put("breaks", breaks);
+                o.put("sold", sold);
+                o.put("price", price);
+                o.put("finalOverride", finalOverride);
+            } catch (JSONException ignored) { }
+            return o;
+        }
+
+        static DayData fromJson(JSONObject o) {
+            DayData d = new DayData();
+            if (o == null) return d;
+            d.initial = o.optString("initial", "");
+            d.entries = o.optString("entries", "");
+            d.breaks = o.optString("breaks", "");
+            d.sold = o.optString("sold", "");
+            d.price = o.optString("price", "");
+            d.finalOverride = o.optString("finalOverride", "");
+            return d;
+        }
     }
-    private void section(String s){TextView t=label(s,17);t.setTypeface(null,Typeface.BOLD);t.setPadding(0,dp(18),0,dp(8));root.addView(t);}
-    private void addProduct(String name,int idx){
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(12),dp(8),dp(12),dp(10));box.setBackgroundColor(0xffffffff);
-        TextView title=label(name,16);title.setTypeface(null,Typeface.BOLD);box.addView(title);
-        EditText[] row=new EditText[4];String[] names={"Existencia día 1","Vendidos día 1","Existencia día 2","Vendidos día 2"};
-        for(int j=0;j<4;j++){row[j]=input(names[j], "p"+idx+"_"+j);box.addView(row[j]);}
-        TextView calc=label("",13);box.addView(calc);
-        Runnable update=()->{int a=num(row[0]),b=num(row[1]),c=num(row[2]),d=num(row[3]);calc.setText("Disponible D1: "+Math.max(0,a-b)+"  •  Final D2: "+Math.max(0,c-d));};
-        for(EditText e:row)e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){update.run();}public void afterTextChanged(Editable e){}});
-        update.run();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,dp(8));root.addView(box,lp);products.add(row);
+
+    private static class Product {
+        String id;
+        String name;
+        boolean saleDay;
+        boolean hidden;
+        DayData d1 = new DayData();
+        DayData d2 = new DayData();
+
+        JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", id);
+                o.put("name", name);
+                o.put("saleDay", saleDay);
+                o.put("hidden", hidden);
+                o.put("d1", d1.toJson());
+                o.put("d2", d2.toJson());
+            } catch (JSONException ignored) { }
+            return o;
+        }
+
+        static Product fromJson(JSONObject o) {
+            Product p = new Product();
+            p.id = o.optString("id", "item_" + System.nanoTime());
+            p.name = o.optString("name", "");
+            p.saleDay = o.optBoolean("saleDay", false);
+            Object h = o.opt("hidden");
+            p.hidden = Boolean.TRUE.equals(h) || "true".equals(String.valueOf(h)) || "1".equals(String.valueOf(h));
+            p.d1 = DayData.fromJson(o.optJSONObject("d1"));
+            p.d2 = DayData.fromJson(o.optJSONObject("d2"));
+            return p;
+        }
     }
-    private int num(EditText e){try{return Integer.parseInt(e.getText().toString().trim());}catch(Exception x){return 0;}}
-    private void updateTotal(){if(totalView==null)return;long total=0;for(int i=0;i<bills.length;i++)if(counts[i]!=null)total+=(long)bills[i]*num(counts[i]);totalView.setText(String.format(java.util.Locale.US,"TOTAL: $%,d",total));}
-    private void showSummary(){StringBuilder s=new StringBuilder("RESUMEN DEL CUADRE\n\nBILLETES\n");long total=0;for(int i=0;i<bills.length;i++){int n=num(counts[i]);s.append("$").append(bills[i]).append(" × ").append(n).append(" = $").append((long)bills[i]*n).append("\n");total+=(long)bills[i]*n;}s.append("\nTOTAL: $").append(total).append("\n\nINVENTARIO\n");for(int i=0;i<products.size();i++){EditText[] p=products.get(i);s.append("Producto ").append(i+1).append(": D1 disponible ").append(Math.max(0,num(p[0])-num(p[1]))).append(", D2 final ").append(Math.max(0,num(p[2])-num(p[3]))).append("\n");}new AlertDialog.Builder(this).setTitle("Resumen").setMessage(s.toString()).setPositiveButton("Cerrar",null).show();}
+
+    private interface ValueChanged { void accept(String value); }
+
+    private static class ProductViews {
+        TextView available;
+        TextView sold;
+        TextView amount;
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        numberFormat.setGroupingUsed(true);
+        loadData();
+        buildShell();
+        renderCurrent();
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) d.setStroke(dp(1), strokeColor);
+        return d;
+    }
+
+    private TextView text(String value, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout horizontal() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private LinearLayout.LayoutParams lp(int width, int height) {
+        return new LinearLayout.LayoutParams(width < 0 ? width : dp(width), height < 0 ? height : dp(height));
+    }
+
+    private void buildShell() {
+        root = vertical();
+        root.setBackgroundColor(0xFFF3F6FB);
+        root.setFitsSystemWindows(true);
+        root.setPadding(dp(12), dp(10), dp(12), dp(10));
+        setContentView(root);
+
+        LinearLayout tabs = horizontal();
+        tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        tabs.setBackground(rounded(0xFFE8EEF7, 0, 14));
+        Button bills = tabButton("Contador de billetes");
+        Button inv = tabButton("Cuadre de inventario");
+        bills.setOnClickListener(v -> { activeView = "bills"; renderCurrent(); });
+        inv.setOnClickListener(v -> { activeView = "inventory"; renderCurrent(); });
+        tabs.addView(bills, new LinearLayout.LayoutParams(0, dp(46), 1));
+        LinearLayout.LayoutParams invLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        invLp.leftMargin = dp(5);
+        tabs.addView(inv, invLp);
+        root.addView(tabs, lp(-1, -2));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        content = vertical();
+        content.setPadding(0, dp(12), 0, dp(14));
+        scroll.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        scrollLp.topMargin = dp(4);
+        root.addView(scroll, scrollLp);
+
+        LinearLayout footer = horizontal();
+        footer.setPadding(dp(16), dp(12), dp(16), dp(12));
+        footer.setBackground(rounded(0xFF152238, 0, 16));
+        footer.setElevation(dp(5));
+        LinearLayout labels = vertical();
+        footerCaption = text("Total billetes", 11, 0xFF94A3B8, true);
+        footerSub = text("0 billetes", 12, 0xFF94A3B8, false);
+        LinearLayout.LayoutParams subLp = lp(-2, -2);
+        subLp.topMargin = dp(3);
+        labels.addView(footerCaption);
+        labels.addView(footerSub, subLp);
+        footerNumber = text("$0", 23, 0xFF7DD3FC, true);
+        footerNumber.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        footer.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        footer.addView(footerNumber, lp(-2, -2));
+        LinearLayout.LayoutParams footerLp = lp(-1, -2);
+        footerLp.topMargin = dp(8);
+        root.addView(footer, footerLp);
+    }
+
+    private Button tabButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(12);
+        b.setAllCaps(false);
+        b.setPadding(dp(5), 0, dp(5), 0);
+        b.setTextColor(0xFF152238);
+        b.setBackground(rounded(0xFFFFFFFF, 0xFFDCE4EF, 10));
+        return b;
+    }
+
+    private Button button(String label, boolean primary, boolean danger) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(13);
+        b.setAllCaps(false);
+        b.setMinHeight(dp(42));
+        b.setPadding(dp(10), 0, dp(10), 0);
+        int bg = primary ? 0xFF2563EB : (danger ? 0xFFFFF7F7 : 0xFFFFFFFF);
+        int fg = primary ? 0xFFFFFFFF : (danger ? 0xFFDC2626 : 0xFF152238);
+        int stroke = danger ? 0xFFFECACA : 0xFFCBD5E1;
+        b.setTextColor(fg);
+        b.setBackground(rounded(bg, stroke, 10));
+        return b;
+    }
+
+    private void renderCurrent() {
+        content.removeAllViews();
+        if ("bills".equals(activeView)) renderBills(); else renderInventory();
+    }
+
+    private void renderBills() {
+        addHeading(content, "Contador de billetes", "Los datos se guardan automáticamente en este dispositivo.");
+        Button clear = button("Limpiar conteo", false, true);
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Limpiar conteo")
+                .setMessage("¿Borrar el conteo de billetes y el monto de transferencias?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Limpiar", (d, w) -> {
+                    billData.clear();
+                    saveBills();
+                    renderCurrent();
+                }).show());
+        LinearLayout.LayoutParams clearLp = lp(-2, -2);
+        clearLp.bottomMargin = dp(10);
+        content.addView(clear, clearLp);
+
+        LinearLayout header = horizontal();
+        header.setPadding(dp(8), dp(8), dp(8), dp(8));
+        header.setBackground(rounded(0xFFEFF4FA, 0, 9));
+        header.addView(text("DENOMINACIÓN", 10, 0xFF64748B, true), new LinearLayout.LayoutParams(0, -2, 1.2f));
+        TextView qh = text("CANTIDAD", 10, 0xFF64748B, true);
+        qh.setGravity(Gravity.CENTER);
+        header.addView(qh, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView sh = text("SUBTOTAL", 10, 0xFF64748B, true);
+        sh.setGravity(Gravity.RIGHT);
+        header.addView(sh, new LinearLayout.LayoutParams(0, -2, 1.1f));
+        content.addView(header, lp(-1, -2));
+
+        Map<Long, TextView> subtotals = new HashMap<>();
+        Map<Long, EditText> quantities = new HashMap<>();
+        for (long denomination : DENOMINATIONS) {
+            LinearLayout row = horizontal();
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            row.setBackground(rounded(0xFFFFFFFF, 0xFFE4EAF2, 9));
+            LinearLayout.LayoutParams rowLp = lp(-1, -2);
+            rowLp.topMargin = dp(5);
+            TextView denom = text(currency(denomination), 15, 0xFF152238, true);
+            row.addView(denom, new LinearLayout.LayoutParams(0, dp(44), 1.2f));
+            EditText qty = compactInput(false);
+            qty.setInputType(InputType.TYPE_CLASS_NUMBER);
+            qty.setHint("0");
+            qty.setText(billData.getOrDefault(denomination, ""));
+            qty.setGravity(Gravity.CENTER);
+            row.addView(qty, new LinearLayout.LayoutParams(0, dp(44), 1));
+            TextView sub = text(currency(0), 14, 0xFF64748B, true);
+            sub.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            row.addView(sub, new LinearLayout.LayoutParams(0, dp(44), 1.1f));
+            content.addView(row, rowLp);
+            quantities.put(denomination, qty);
+            subtotals.put(denomination, sub);
+            qty.addTextChangedListener(watcher(s -> {
+                billData.put(denomination, s);
+                long count = Math.max(0, parseNumber(s));
+                sub.setText(currency(count * denomination));
+                updateBillsTotals(subtotals, quantities);
+                saveBills();
+            }));
+        }
+
+        LinearLayout transferCard = vertical();
+        transferCard.setPadding(dp(13), dp(13), dp(13), dp(13));
+        transferCard.setBackground(rounded(0xFFFFFFFF, 0xFFDCE4EF, 12));
+        LinearLayout.LayoutParams transferLp = lp(-1, -2);
+        transferLp.topMargin = dp(14);
+        content.addView(transferCard, transferLp);
+        transferCard.addView(text("Monto total de transferencias", 14, 0xFF152238, true));
+        EditText transfer = compactInput(false);
+        transfer.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        transfer.setHint("0");
+        transfer.setText(billData.getOrDefault(-1L, ""));
+        LinearLayout.LayoutParams transferInputLp = lp(-1, 48);
+        transferInputLp.topMargin = dp(8);
+        transferCard.addView(transfer, transferInputLp);
+
+        TextView cash = text("Total en billetes: $0", 14, 0xFF152238, true);
+        TextView transfers = text("Total de transferencias: $0", 14, 0xFF152238, true);
+        TextView grand = text("TOTAL GENERAL: $0", 17, 0xFF1D4ED8, true);
+        LinearLayout totals = vertical();
+        totals.setPadding(dp(13), dp(12), dp(13), dp(12));
+        totals.setBackground(rounded(0xFFEFF6FF, 0xFFBFDBFE, 12));
+        LinearLayout.LayoutParams totalsLp = lp(-1, -2);
+        totalsLp.topMargin = dp(10);
+        transferCard.addView(totals, totalsLp);
+        totals.addView(cash);
+        LinearLayout.LayoutParams trLp = lp(-1, -2);
+        trLp.topMargin = dp(6);
+        totals.addView(transfers, trLp);
+        LinearLayout.LayoutParams grLp = lp(-1, -2);
+        grLp.topMargin = dp(9);
+        totals.addView(grand, grLp);
+        transfer.addTextChangedListener(watcher(s -> {
+            billData.put(-1L, s);
+            updateBillsTotals(subtotals, quantities);
+            saveBills();
+        }));
+        updateBillsTotals(subtotals, quantities);
+    }
+
+    private void updateBillsTotals(Map<Long, TextView> subtotals, Map<Long, EditText> quantities) {
+        long total = 0;
+        for (long d : DENOMINATIONS) {
+            String raw = quantities.containsKey(d) ? quantities.get(d).getText().toString() : billData.getOrDefault(d, "");
+            long qty = Math.max(0, parseNumber(raw));
+            total += qty * d;
+            if (subtotals.containsKey(d)) subtotals.get(d).setText(currency(qty * d));
+        }
+        long transfer = Math.max(0, parseNumber(billData.getOrDefault(-1L, "")));
+        TextView c = findTextContaining(content, "Total en billetes:");
+        TextView t = findTextContaining(content, "Total de transferencias:");
+        TextView g = findTextContaining(content, "TOTAL GENERAL:");
+        if (c != null) c.setText("Total en billetes: " + currency(total));
+        if (t != null) t.setText("Total de transferencias: " + currency(transfer));
+        if (g != null) g.setText("TOTAL GENERAL: " + currency(total + transfer));
+        footerCaption.setText("Total general");
+        footerSub.setText(currency(total) + " en billetes + " + currency(transfer) + " en transferencias");
+        footerNumber.setText(currency(total + transfer));
+    }
+
+    private TextView findTextContaining(View v, String prefix) {
+        if (v instanceof TextView && ((TextView) v).getText().toString().startsWith(prefix)) return (TextView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findTextContaining(group.getChildAt(i), prefix);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void renderInventory() {
+        addHeading(content, "Cuadre de inventario", "Los productos se comparten entre Día 1 y Día 2. El vendido se calcula según las existencias finales.");
+
+        LinearLayout actions = horizontal();
+        Button hideToggle = button(showHidden ? "Ocultar inactivos" : "Ver ocultos", false, false);
+        hideToggle.setOnClickListener(v -> { showHidden = !showHidden; renderInventory(); });
+        Button reset = button("Reiniciar", false, true);
+        reset.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Reiniciar inventario")
+                .setMessage("¿Poner en cero los datos numéricos de los dos días? Se conservarán los productos y sus nombres.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Reiniciar", (d, w) -> {
+                    for (Product p : inventory) {
+                        resetDay(p.d1);
+                        resetDay(p.d2);
+                    }
+                    saveInventory();
+                    renderInventory();
+                }).show());
+        actions.addView(hideToggle, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        resetLp.leftMargin = dp(7);
+        actions.addView(reset, resetLp);
+        LinearLayout.LayoutParams actionLp = lp(-1, -2);
+        actionLp.topMargin = dp(8);
+        content.addView(actions, actionLp);
+
+        LinearLayout dayTabs = horizontal();
+        dayTabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        dayTabs.setBackground(rounded(0xFFE8EEF7, 0, 11));
+        addDayTab(dayTabs, "Día 1", "day1");
+        addDayTab(dayTabs, "Día 2 (Traspaso)", "day2");
+        addDayTab(dayTabs, "Resumen Final", "summary");
+        LinearLayout.LayoutParams dayLp = lp(-1, -2);
+        dayLp.topMargin = dp(10);
+        content.addView(dayTabs, dayLp);
+
+        if ("summary".equals(activeDay)) {
+            renderSummaryCards();
+            return;
+        }
+
+        List<Product> visible = new ArrayList<>();
+        for (Product p : inventory) if (showHidden || !p.hidden) visible.add(p);
+        int hiddenCount = 0;
+        for (Product p : inventory) if (p.hidden) hiddenCount++;
+        hideToggle.setText(showHidden ? "Ocultar inactivos (" + hiddenCount + ")" : "Ver ocultos (" + hiddenCount + ")");
+        if (visible.isEmpty()) {
+            TextView empty = text(showHidden ? "No hay productos registrados." : "No hay productos visibles. Pulsa «Ver ocultos» para recuperarlos.", 14, 0xFF64748B, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(18), dp(28), dp(18), dp(28));
+            content.addView(empty, lp(-1, -2));
+        }
+        for (Product p : visible) content.addView(productCard(p), lp(-1, -2));
+
+        Button add = button("＋ Añadir producto a este día", true, false);
+        add.setOnClickListener(v -> showAddProductDialog());
+        LinearLayout.LayoutParams addLp = lp(-1, 50);
+        addLp.topMargin = dp(10);
+        content.addView(add, addLp);
+        updateInventoryFooter();
+    }
+
+    private void addDayTab(LinearLayout row, String label, String day) {
+        Button b = tabButton(label);
+        b.setTextSize(11);
+        b.setPadding(dp(2), 0, dp(2), 0);
+        b.setBackground(rounded(activeDay.equals(day) ? 0xFF152238 : 0xFFFFFFFF,
+                activeDay.equals(day) ? 0xFF152238 : 0xFFDCE4EF, 8));
+        b.setTextColor(activeDay.equals(day) ? 0xFFFFFFFF : 0xFF64748B);
+        b.setOnClickListener(v -> { activeDay = day; renderInventory(); });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
+        p.leftMargin = dp(2);
+        p.rightMargin = dp(2);
+        row.addView(b, p);
+    }
+
+    private LinearLayout productCard(Product product) {
+        ProductViews computed = new ProductViews();
+        LinearLayout card = vertical();
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(rounded(product.hidden ? 0xFFF8FAFC : 0xFFFFFFFF, 0xFFDCE4EF, 12));
+        LinearLayout.LayoutParams cardLp = lp(-1, -2);
+        cardLp.topMargin = dp(9);
+        card.setLayoutParams(cardLp);
+
+        LinearLayout top = horizontal();
+        EditText name = compactInput(true);
+        name.setText(product.name);
+        name.setHint("Nombre del producto");
+        name.setTextSize(15);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        top.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+        CheckBox sale = new CheckBox(this);
+        sale.setText("Venta Día");
+        sale.setTextSize(11);
+        sale.setChecked(product.saleDay);
+        top.addView(sale, lp(-2, -2));
+        card.addView(top);
+        name.addTextChangedListener(watcher(s -> { product.name = s; saveInventory(); }));
+        sale.setOnCheckedChangeListener((buttonView, checked) -> {
+            product.saleDay = checked;
+            saveInventory();
+            renderInventory();
+        });
+
+        LinearLayout fields = vertical();
+        LinearLayout.LayoutParams fieldsLp = lp(-1, -2);
+        fieldsLp.topMargin = dp(8);
+        card.addView(fields, fieldsLp);
+        DayData day = "day1".equals(activeDay) ? product.d1 : product.d2;
+
+        if ("day1".equals(activeDay)) {
+            addFieldPair(fields,
+                    field("Exist. inicial", day.initial, false, value -> { day.initial = value; refreshProductNumbers(product, computed); }),
+                    field("Entradas", day.entries, true, value -> { day.entries = value; refreshProductNumbers(product, computed); }));
+        } else {
+            LinearLayout initialBlock = vertical();
+            initialBlock.addView(text("Exist. inicial (automático)", 11, 0xFF64748B, true));
+            TextView initial = text(formatNumber(day2Initial(product)) + "  ·  Auto", 16, 0xFF475569, true);
+            initial.setPadding(dp(10), dp(12), dp(10), dp(12));
+            initial.setBackground(rounded(0xFFF8FAFC, 0xFFE2E8F0, 8));
+            LinearLayout.LayoutParams initialLp = lp(-1, 46);
+            initialLp.topMargin = dp(4);
+            initialBlock.addView(initial, initialLp);
+            addFieldPair(fields, initialBlock,
+                    field("Entradas", day.entries, true, value -> { day.entries = value; refreshProductNumbers(product, computed); }));
+        }
+        addFieldPair(fields,
+                field("Roturas", day.breaks, false, value -> { day.breaks = value; refreshProductNumbers(product, computed); }),
+                field("Exist. final (opcional)", day.finalOverride, false,
+                        "day1".equals(activeDay) ? formatNumber(day1Final(product)) : formatNumber(day2Final(product)),
+                        value -> { day.finalOverride = value; refreshProductNumbers(product, computed); }));
+        addFieldPair(fields,
+                field("Precio", priceFor(product, activeDay) == 0 && day.price.isEmpty() ? "" : String.valueOf(priceFor(product, activeDay)), false, value -> { day.price = value; refreshProductNumbers(product, computed); }),
+                infoField("El vendido se calcula automáticamente"));
+
+        LinearLayout totals = horizontal();
+        totals.setPadding(dp(9), dp(9), dp(9), dp(9));
+        totals.setBackground(rounded(0xFFF8FAFC, 0xFFE7EDF5, 9));
+        LinearLayout availableBox = vertical();
+        availableBox.addView(text("A LA VENTA", 10, 0xFF64748B, true));
+        computed.available = text("0", 16, 0xFF152238, true);
+        availableBox.addView(computed.available);
+        LinearLayout soldBox = vertical();
+        soldBox.addView(text("VENDIDO", 10, 0xFF64748B, true));
+        computed.sold = text("0", 16, 0xFF0F766E, true);
+        soldBox.addView(computed.sold);
+        LinearLayout amountBox = vertical();
+        amountBox.setGravity(Gravity.RIGHT);
+        amountBox.addView(text("IMPORTE", 10, 0xFF64748B, true));
+        computed.amount = text("$0", 16, 0xFF1D4ED8, true);
+        amountBox.addView(computed.amount);
+        totals.addView(availableBox, new LinearLayout.LayoutParams(0, -2, 1));
+        totals.addView(soldBox, new LinearLayout.LayoutParams(0, -2, 1));
+        totals.addView(amountBox, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams totalLp = lp(-1, -2);
+        totalLp.topMargin = dp(9);
+        card.addView(totals, totalLp);
+        refreshProductNumbers(product, computed);
+
+        LinearLayout actions = horizontal();
+        Button hide = button(product.hidden ? "Mostrar" : "Ocultar", false, false);
+        hide.setOnClickListener(v -> { product.hidden = !product.hidden; saveInventory(); renderInventory(); });
+        Button delete = button("Eliminar", false, true);
+        delete.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Eliminar producto")
+                .setMessage("¿Eliminar «" + product.name + "» de los dos días?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) -> {
+                    inventory.remove(product);
+                    saveInventory();
+                    renderInventory();
+                }).show());
+        actions.addView(hide, new LinearLayout.LayoutParams(0, dp(42), 1));
+        LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+        deleteLp.leftMargin = dp(7);
+        actions.addView(delete, deleteLp);
+        LinearLayout.LayoutParams actionsLp = lp(-1, -2);
+        actionsLp.topMargin = dp(8);
+        card.addView(actions, actionsLp);
+        return card;
+    }
+
+    private LinearLayout field(String label, String value, boolean allowPlus, ValueChanged changed) {
+        return field(label, value, allowPlus, "0", changed);
+    }
+
+    private LinearLayout field(String label, String value, boolean allowPlus, String hint, ValueChanged changed) {
+        LinearLayout box = vertical();
+        box.addView(text(label, 11, 0xFF64748B, true));
+        EditText input = compactInput(false);
+        input.setText(value == null ? "" : value);
+        input.setHint(hint);
+        input.setInputType(allowPlus ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                : InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setSelectAllOnFocus(false);
+        LinearLayout.LayoutParams inputLp = lp(-1, 46);
+        inputLp.topMargin = dp(4);
+        box.addView(input, inputLp);
+        input.addTextChangedListener(watcher(s -> { changed.accept(s); saveInventory(); }));
+        return box;
+    }
+
+    private LinearLayout infoField(String label) {
+        LinearLayout box = vertical();
+        box.addView(text("CÁLCULO", 11, 0xFF64748B, true));
+        TextView info = text(label, 12, 0xFF475569, false);
+        info.setPadding(dp(8), dp(8), dp(8), dp(8));
+        info.setBackground(rounded(0xFFF8FAFC, 0xFFE2E8F0, 8));
+        LinearLayout.LayoutParams infoLp = lp(-1, 46);
+        infoLp.topMargin = dp(4);
+        box.addView(info, infoLp);
+        return box;
+    }
+
+    private void addFieldPair(LinearLayout parent, View left, View right) {
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.TOP);
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -2, 1);
+        rightLp.leftMargin = dp(8);
+        row.addView(right, rightLp);
+        LinearLayout.LayoutParams rowLp = lp(-1, -2);
+        rowLp.topMargin = dp(7);
+        parent.addView(row, rowLp);
+    }
+
+    private void refreshProductNumbers(Product p, ProductViews views) {
+        if (views == null || views.available == null) return;
+        int available = "day1".equals(activeDay) ? day1Available(p)
+                : Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
+        int sold = soldFor(p, activeDay);
+        int price = priceFor(p, activeDay);
+        views.available.setText(formatNumber(available));
+        views.sold.setText(formatNumber(sold));
+        views.amount.setText(currency((long) sold * price));
+        updateInventoryFooter();
+    }
+
+    private void renderSummaryCards() {
+        TextView note = text("Resumen acumulado de los dos días", 13, 0xFF64748B, false);
+        LinearLayout.LayoutParams noteLp = lp(-1, -2);
+        noteLp.topMargin = dp(10);
+        content.addView(note, noteLp);
+        long total = 0;
+        for (Product p : inventory) {
+            int available1 = day1Available(p);
+            int sold1 = soldFor(p, "day1");
+            int final1 = day1Final(p);
+            int entries2 = sumPlus(p.d2.entries);
+            int available2 = p.saleDay ? 0 : Math.max(0, final1 + entries2 - parseNumber(p.d2.breaks));
+            int sold2 = soldFor(p, "day2");
+            int final2 = day2Final(p);
+            int cumulativeAvailable = p.saleDay ? 0 : Math.max(0, available1 + entries2 - parseNumber(p.d2.breaks));
+            int cumulativeSold = sold1 + sold2;
+            long amount = (long) sold1 * priceFor(p, "day1") + (long) sold2 * priceFor(p, "day2");
+            total += amount;
+
+            LinearLayout card = vertical();
+            card.setPadding(dp(12), dp(12), dp(12), dp(12));
+            card.setBackground(rounded(0xFFFFFFFF, 0xFFDCE4EF, 12));
+            LinearLayout.LayoutParams cardLp = lp(-1, -2);
+            cardLp.topMargin = dp(8);
+            content.addView(card, cardLp);
+            card.addView(text(p.name.isEmpty() ? "(Sin nombre)" : p.name, 15, 0xFF152238, true));
+            if (p.saleDay) {
+                addSummaryLine(card, "Producto marcado como Venta Día");
+            } else {
+                addSummaryLine(card, "Inicial Día 1: " + formatNumber(parseNumber(p.d1.initial)) + " · Entradas Día 1: " + formatNumber(sumPlus(p.d1.entries)));
+                addSummaryLine(card, "Disponible Día 1: " + formatNumber(available1) + " · Vendido Día 1: " + formatNumber(sold1));
+                addSummaryLine(card, "Final Día 1 / Inicial Día 2: " + formatNumber(final1));
+                addSummaryLine(card, "Entradas Día 2: " + formatNumber(entries2) + " · Disponible Día 2: " + formatNumber(available2));
+                addSummaryLine(card, "Vendido Día 2: " + formatNumber(sold2) + " · Final Día 2: " + formatNumber(final2));
+                addSummaryLine(card, "Disponible acumulado: " + formatNumber(cumulativeAvailable) + " · Vendido acumulado: " + formatNumber(cumulativeSold));
+                addSummaryLine(card, "Precio D1: " + currency(priceFor(p, "day1")) + " · Precio D2: " + currency(priceFor(p, "day2")));
+            }
+            TextView amountText = text("Ventas totales: " + currency(amount), 15, 0xFF1D4ED8, true);
+            LinearLayout.LayoutParams amountLp = lp(-1, -2);
+            amountLp.topMargin = dp(5);
+            card.addView(amountText, amountLp);
+        }
+        TextView grand = text("TOTAL VENTAS: " + currency(total), 18, 0xFF1D4ED8, true);
+        grand.setPadding(dp(14), dp(14), dp(14), dp(14));
+        grand.setBackground(rounded(0xFFEFF6FF, 0xFFBFDBFE, 12));
+        LinearLayout.LayoutParams grandLp = lp(-1, -2);
+        grandLp.topMargin = dp(12);
+        content.addView(grand, grandLp);
+
+        Button export = button("↓ Exportar resumen final (.txt)", true, false);
+        export.setOnClickListener(v -> startExport());
+        LinearLayout.LayoutParams exportLp = lp(-1, 50);
+        exportLp.topMargin = dp(9);
+        content.addView(export, exportLp);
+        footerCaption.setText("Total ventas");
+        footerSub.setText("Ventas acumuladas de ambos días");
+        footerNumber.setText(currency(total));
+    }
+
+    private void addSummaryLine(LinearLayout card, String label) {
+        TextView t = text(label, 12, 0xFF475569, false);
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(5);
+        card.addView(t, p);
+    }
+
+    private void updateInventoryFooter() {
+        long total = 0;
+        for (Product p : inventory) {
+            if ("day1".equals(activeDay)) total += (long) soldFor(p, "day1") * priceFor(p, "day1");
+            else if ("day2".equals(activeDay)) total += (long) soldFor(p, "day2") * priceFor(p, "day2");
+            else total += (long) soldFor(p, "day1") * priceFor(p, "day1") + (long) soldFor(p, "day2") * priceFor(p, "day2");
+        }
+        footerCaption.setText("Total ventas");
+        footerSub.setText("day1".equals(activeDay) ? "Total del Día 1" : ("day2".equals(activeDay) ? "Total del Día 2" : "Ventas acumuladas de ambos días"));
+        footerNumber.setText(currency(total));
+    }
+
+    private void showAddProductDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Escribe el nombre aquí");
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        new AlertDialog.Builder(this)
+                .setTitle("Agregar producto")
+                .setView(input)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Agregar", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        Toast.makeText(this, "Escribe un nombre para el producto.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Product p = new Product();
+                    p.id = "prod_" + System.currentTimeMillis();
+                    p.name = name;
+                    inventory.add(p);
+                    saveInventory();
+                    renderInventory();
+                }).show();
+    }
+
+    private void startExport() {
+        exportText = buildExportText();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, "resumen_inventario.txt");
+        try {
+            startActivityForResult(intent, CREATE_EXPORT);
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo abrir el selector de archivos.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CREATE_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new IllegalStateException("No se pudo abrir el archivo");
+                out.write(("\uFEFF" + exportText).getBytes("UTF-8"));
+                Toast.makeText(this, "Resumen exportado correctamente.", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Error al guardar el resumen: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private String buildExportText() {
+        StringBuilder b = new StringBuilder();
+        String rule = repeat("═", 62);
+        String thin = repeat("─", 62);
+        b.append(rule).append('\n').append("                 RESUMEN FINAL DE INVENTARIO\n").append(rule).append('\n');
+        b.append("Fecha de exportación: ").append(new java.util.Date()).append("\n\n");
+        long grand = 0;
+        String[] days = {"day1", "day2"};
+        for (int i = 0; i < days.length; i++) {
+            String day = days[i];
+            b.append(i == 0 ? "DÍA 1\n" : "DÍA 2\n").append(thin).append('\n');
+            b.append(String.format(Locale.ROOT, "%-23s%13s%13s%13s%14s%n", "PRODUCTO", "DISPONIBLE", "VENDIDOS", "FINAL", "IMPORTE"));
+            long dayTotal = 0;
+            for (Product p : inventory) {
+                int sold = soldFor(p, day);
+                int price = priceFor(p, day);
+                long amount = (long) sold * price;
+                dayTotal += amount;
+                if (sold != 0 || amount != 0 || !p.hidden) {
+                    int available = "day1".equals(day) ? day1Available(p)
+                            : Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
+                    int fin = "day1".equals(day) ? day1Final(p) : day2Final(p);
+                    b.append(String.format(Locale.ROOT, "%-23s%13s%13s%13s%14s%n",
+                            clip(p.name, 22), "Disp.: " + formatNumber(available), "Vend.: " + formatNumber(sold),
+                            "Final: " + formatNumber(fin), currency(amount)));
+                }
+            }
+            grand += dayTotal;
+            b.append(thin).append('\n').append("TOTAL DÍA ").append(i + 1).append(": ").append(currency(dayTotal)).append("\n\n");
+        }
+        b.append(rule).append('\n').append("TOTAL GENERAL DE VENTAS: ").append(currency(grand)).append('\n').append(rule).append("\n\n");
+        b.append("Nota: disponible = inicial del día + entradas del día - roturas. Vendido = disponible - existencia final.\n");
+        b.append("El final del Día 1 pasa a ser el inicial del Día 2. Las entradas del Día 2 se suman una sola vez.\n");
+        b.append("Disponible acumulado = disponible del Día 1 + entradas del Día 2 - roturas del Día 2.\n");
+        b.append("Los datos originales permanecen guardados en este dispositivo.\n");
+        return b.toString();
+    }
+
+    private String clip(String s, int max) { return s == null ? "" : (s.length() > max ? s.substring(0, max) : s); }
+    private String repeat(String s, int n) { StringBuilder b = new StringBuilder(); for (int i = 0;i<n;i++) b.append(s); return b.toString(); }
+
+    private EditText compactInput(boolean name) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(name ? 15 : 14);
+        e.setTextColor(0xFF152238);
+        e.setPadding(dp(9), dp(7), dp(9), dp(7));
+        e.setBackground(rounded(0xFFFFFFFF, 0xFFCBD5E1, 8));
+        e.setSelectAllOnFocus(false);
+        return e;
+    }
+
+    private void addHeading(LinearLayout parent, String title, String subtitle) {
+        TextView h = text(title, 21, 0xFF152238, true);
+        parent.addView(h, lp(-1, -2));
+        TextView hint = text(subtitle, 12, 0xFF64748B, false);
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(4);
+        parent.addView(hint, p);
+    }
+
+    private TextWatcher watcher(ValueChanged callback) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { callback.accept(s.toString()); }
+            @Override public void afterTextChanged(Editable s) { }
+        };
+    }
+
+    private void resetDay(DayData d) {
+        d.initial = "0";
+        d.entries = "0";
+        d.breaks = "0";
+        d.sold = "0";
+        d.price = "0";
+        d.finalOverride = "0";
+    }
+
+    private int parseNumber(String value) {
+        if (value == null || value.trim().isEmpty()) return 0;
+        try { return (int) Math.round(Double.parseDouble(value.trim().replace(',', '.'))); }
+        catch (Exception e) { return 0; }
+    }
+
+    private int sumPlus(String value) {
+        if (value == null || value.trim().isEmpty()) return 0;
+        int sum = 0;
+        for (String part : value.split("\\+")) sum += parseNumber(part.trim());
+        return sum;
+    }
+
+    private int day1Available(Product p) {
+        if (p.saleDay) return 0;
+        return Math.max(0, parseNumber(p.d1.initial) + sumPlus(p.d1.entries) - parseNumber(p.d1.breaks));
+    }
+
+    private int day1Final(Product p) {
+        if (p.saleDay) return 0;
+        int available = day1Available(p);
+        if (!p.d1.finalOverride.isEmpty()) return Math.min(available, Math.max(0, parseNumber(p.d1.finalOverride)));
+        return Math.max(0, available - parseNumber(p.d1.sold));
+    }
+
+    private int day2Initial(Product p) { return p.saleDay ? 0 : day1Final(p); }
+
+    private int day2Final(Product p) {
+        if (p.saleDay) return 0;
+        int available = Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
+        if (!p.d2.finalOverride.isEmpty()) return Math.min(available, Math.max(0, parseNumber(p.d2.finalOverride)));
+        return Math.max(0, available - parseNumber(p.d2.sold));
+    }
+
+    private int soldFor(Product p, String day) {
+        if (p.saleDay) return 0;
+        DayData d = "day1".equals(day) ? p.d1 : p.d2;
+        int available = "day1".equals(day) ? day1Available(p)
+                : Math.max(0, day2Initial(p) + sumPlus(d.entries) - parseNumber(d.breaks));
+        if (!d.finalOverride.isEmpty()) return Math.max(0, available - Math.min(available, Math.max(0, parseNumber(d.finalOverride))));
+        return Math.max(0, parseNumber(d.sold));
+    }
+
+    private int priceFor(Product p, String day) {
+        DayData d = "day1".equals(day) ? p.d1 : p.d2;
+        if (!d.price.isEmpty()) return Math.max(0, parseNumber(d.price));
+        return Math.max(0, parseNumber(p.d1.price));
+    }
+
+    private String formatNumber(int value) { return numberFormat.format(value); }
+    private String currency(long value) { return "$" + numberFormat.format(value); }
+
+    private void loadData() {
+        String billJson = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_BILLS, null);
+        if (billJson != null) {
+            try {
+                JSONObject o = new JSONObject(billJson);
+                Iterator<String> keys = o.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    try { billData.put(Long.parseLong(k), o.optString(k, "")); } catch (Exception ignored) { }
+                }
+            } catch (JSONException ignored) { }
+        }
+        String invJson = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_INVENTORY, null);
+        if (invJson != null) {
+            try {
+                JSONArray array = new JSONArray(invJson);
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject o = array.optJSONObject(i);
+                    if (o != null) inventory.add(Product.fromJson(o));
+                }
+            } catch (JSONException ignored) { }
+        } else {
+            seedInventory();
+            saveInventory();
+        }
+    }
+
+    private void saveBills() {
+        JSONObject o = new JSONObject();
+        try { for (Map.Entry<Long, String> e : billData.entrySet()) o.put(String.valueOf(e.getKey()), e.getValue()); }
+        catch (JSONException ignored) { }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_BILLS, o.toString()).apply();
+    }
+
+    private void saveInventory() {
+        JSONArray array = new JSONArray();
+        for (Product p : inventory) array.put(p.toJson());
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_INVENTORY, array.toString()).apply();
+    }
+
+    private void seedInventory() {
+        inventory.clear();
+        inventory.add(seed("seed1", "DETERG. A CORONEL", false, "59", "413+604", "", "1020", "450"));
+        inventory.add(seed("seed2", "DETERG. SELLADO (2L)", false, "4", "20", "", "22", "1200"));
+        inventory.add(seed("seed3", "BOLSAS NAYLON", false, "81", "", "", "3", "15"));
+        inventory.add(seed("seed4", "FRIEGA SUELO", false, "", "35", "", "35", "350"));
+        inventory.add(seed("seed5", "DETERG. COLORADO", false, "", "50", "", "50", "350"));
+        inventory.add(seed("seed6", "CHAMPU Y SAL", false, "", "39", "", "39", "300"));
+        inventory.add(seed("seed7", "DETERG. MULTIUSO", false, "", "51", "", "36", "550"));
+        inventory.add(seed("seed8", "PIZZAS", true, "0", "0", "0", "113", "350"));
+        inventory.add(seed("seed9", "AGRECIADOS", true, "0", "0", "0", "6", "100"));
+        inventory.add(seed("seed10", "GEL DE BAÑO", false, "", "96", "", "96", "280"));
+    }
+
+    private Product seed(String id, String name, boolean saleDay, String initial, String entries, String breaks, String sold, String price) {
+        Product p = new Product();
+        p.id = id;
+        p.name = name;
+        p.saleDay = saleDay;
+        p.d1.initial = initial;
+        p.d1.entries = entries;
+        p.d1.breaks = breaks;
+        p.d1.sold = sold;
+        p.d1.price = price;
+        return p;
+    }
 }
