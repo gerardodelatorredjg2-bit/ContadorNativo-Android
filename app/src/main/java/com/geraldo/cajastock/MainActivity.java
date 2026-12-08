@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
     private boolean darkMode = true;
     private String pendingExport = "";
     private String pendingExportName = "cierre_turno.txt";
+    private TextView activeCashGrand;
+
+    private interface TextAction { void accept(String value); }
 
     private final DecimalFormat numberFormat = new DecimalFormat("#,##0.##");
     private final DecimalFormat moneyFormat = new DecimalFormat("$#,##0.##");
@@ -121,7 +124,7 @@ public class MainActivity extends Activity {
             w.setNavigationBarColor(darkMode ? 0xFF0B1412 : 0xFFFFFFFF);
             if (Build.VERSION.SDK_INT >= 23) {
                 w.getDecorView().setSystemUiVisibility(darkMode ? 0 :
-                        (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+                        (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)));
             }
         }
 
@@ -296,7 +299,7 @@ public class MainActivity extends Activity {
         try { return Math.max(0, (int) Math.floor(Double.parseDouble(value.trim().replace(',', '.')))); }
         catch (Exception e) { return 0; }
     }
-    private TextWatcher watcher(java.util.function.Consumer<String> action) {
+    private TextWatcher watcher(TextAction action) {
         return new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { action.accept(s.toString()); }
@@ -819,6 +822,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams grandLp = lp(-1, -2);
         grandLp.topMargin = dp(12);
         payments.addView(grand, grandLp);
+        activeCashGrand = grand;
         transfers.addTextChangedListener(watcher(q -> {
             double value = decimal(q);
             if (!Double.isNaN(value) && !Double.isInfinite(value)) {
@@ -832,8 +836,10 @@ public class MainActivity extends Activity {
     }
 
     private void updateCashGrand(long shiftId) {
-        // El texto del total general se actualiza en el formulario de pagos.
-        // Los subtotales y el total de efectivo quedan persistidos por denominación.
+        if (activeCashGrand == null) return;
+        AppDatabase.Shift shift = database.getShift(shiftId);
+        double transfers = shift == null ? 0d : shift.transferTotal;
+        activeCashGrand.setText("TOTAL CAJA: " + money(database.getCashTotal(shiftId) + transfers));
     }
 
     private void updateHomeQuickTotals() {
