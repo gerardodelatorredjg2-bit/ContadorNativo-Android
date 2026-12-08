@@ -443,6 +443,208 @@ public final class AppDatabase extends SQLiteOpenHelper {
         }
     }
 
+    public synchronized String recordSale(List<SaleLineInput> items, String customer,
+                                          double cashAmount, double transferAmount, String note) {
+        if (items == null || items.isEmpty()) return "Añade al menos un producto a la venta.";
+        if (!validAmount(cashAmount) || !validAmount(transferAmount)) return "Revisa los importes del pago.";
+        double total = 0d;
+        for (SaleLineInput item : items) {
+            if (item == null || !(item.quantity > 0) || !validAmount(item.quantity) ||
+                    !validAmount(item.unitPrice)) return "Hay una cantidad o precio no válido.";
+            total += item.quantity * item.unitPrice;
+        }
+        if (Math.abs(cashAmount + transferAmount - total) > 0.011d)
+            return "El efectivo y la transferencia deben sumar el total de la venta.";
+
+        long shiftId = ensureOpenShift();
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (SaleLineInput item : items) {
+                Product p = getProduct(item.productId);
+                if (p == null) return "Uno de los productos ya no está disponible.";
+                if (item.quantity > p.stock + 0.0000001d)
+                    return "Stock insuficiente de " + p.name + ". Disponible: " + p.stock + ".";
+            }
+
+            ContentValues sale = new ContentValues();
+            sale.put("shift_id", shiftId);
+            sale.put("created_at", System.currentTimeMillis());
+            sale.put("customer", clean(customer));
+            sale.put("total", total);
+            sale.put("cash_amount", cashAmount);
+            sale.put("transfer_amount", transferAmount);
+            sale.put("note", clean(note));
+            long saleId = db.insertOrThrow("sales", null, sale);
+
+            for (SaleLineInput item : items) {
+                Product p = getProduct(item.productId);
+                double before = p.stock;
+                double after = before - item.quantity;
+                ContentValues line = new ContentValues();
+                line.put("sale_id", saleId);
+                line.put("product_id", p.id);
+                line.put("product_name", p.name);
+                line.put("unit", p.unit);
+                line.put("quantity", item.quantity);
+                line.put("unit_price", item.unitPrice);
+                line.put("unit_cost", p.costPrice);
+                line.put("line_total", item.quantity * item.unitPrice);
+                db.insertOrThrow("sale_items", null, line);
+
+                ContentValues stock = new ContentValues();
+                stock.put("stock", Math.max(0d, after));
+                db.update("products", stock, "id=?", new String[]{String.valueOf(p.id)});
+                db.execSQL("UPDATE shift_items SET counted=0, final_stock=NULL WHERE shift_id=? AND product_id=?",
+                        new Object[]{shiftId, p.id});
+                addMovement(db, shiftId, p.id, p.name, "VENTA", item.quantity, before, after,
+                        "Venta #" + saleId);
+            }
+            db.setTransactionSuccessful();
+            return "";
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized String recordPurchase(List<PurchaseLineInput> items, String supplier,
+                                               double cashPaid, double transferPaid, String note) {
+        if (items == null || items.isEmpty()) return "Añade al menos un producto a la compra.";
+        if (!validAmount(cashPaid) || !validAmount(transferPaid)) return "Revisa los importes pagados.";
+        double total = 0d;
+        for (PurchaseLineInput item : items) {
+            if (item == null || !(item.quantity > 0) || !validAmount(item.quantity) ||
+                    !validAmount(item.unitCost)) return "Hay una cantidad o coste no válido.";
+            total += item.quantity * item.unitCost;
+        }
+        if (cashPaid + transferPaid > total + 0.011d)
+            return "Lo pagado no puede superar el total de la compra.";
+
+        long shiftId = ensureOpenShift();
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (PurchaseLineInput item : items) {
+                if (getProduct(item.productId) == null) return "Uno de los productos ya no está disponible.";
+            }
+
+            ContentValues purchase = new ContentValues();
+            purchase.put("shift_id", shiftId);
+            purchase.put("created_at", System.currentTimeMillis());
+            purchase.put("supplier", clean(supplier));
+            purchase.put("total", total);
+            purchase.put("cash_paid", cashPaid);
+            purchase.put("transfer_paid", transferPaid);
+            purchase.put("balance", Math.max(0d, total - cashPaid - transferPaid));
+            purchase.put("note", clean(note));
+            long purchaseId = db.insertOrThrow("purchases", null, purchase);
+
+            for (PurchaseLineInput item : items) {
+                Product p = getProduct(item.productId);
+                double before = p.stock;
+                double after = before + item.quantity;
+                double newCost = p.costPrice > 0d && before > 0d
+                        ? ((before * p.costPrice) + (item.quantity * item.unitCost)) / after
+                        : item.unitCost;
+
+                ContentValues line = new ContentValues();
+                line.put("purchase_id", purchaseId);
+                line.put("product_id", p.id);
+                line.put("product_name", p.name);
+                line.put("unit", p.unit);
+                line.put("quantity", item.quantity);
+                line.put("unit_cost", item.unitCost);
+                line.put("line_total", item.quantity * item.unitCost);
+                db.insertOrThrow("purchase_items", null, line);
+
+                ContentValues stock = new ContentValues();
+                stock.put("stock", after);
+                stock.put("cost_price", newCost);
+                db.update("products", stock, "id=?", new String[]{String.valueOf(p.id)});
+                db.execSQL("UPDATE shift_items SET entries=entries+?, counted=0, final_stock=NULL " +
+                                "WHERE shift_id=? AND product_id=?",
+                        new Object[]{item.quantity, shiftId, p.id});
+                addMovement(db, shiftId, p.id, p.name, "COMPRA", item.quantity, before, after,
+                        "Compra #" + purchaseId + (clean(supplier).isEmpty() ? "" : " · " + clean(supplier)));
+            }
+            db.setTransactionSuccessful();
+            return "";
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized List<TransactionSummary> getRecentSales(long shiftId, int limit) {
+        List<TransactionSummary> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,created_at,customer,total,cash_amount,transfer_amount,0 FROM sales " +
+                        "WHERE shift_id=? ORDER BY created_at DESC,id DESC LIMIT ?",
+                new String[]{String.valueOf(shiftId), String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                TransactionSummary x = new TransactionSummary();
+                x.id = c.getLong(0);
+                x.createdAt = c.getLong(1);
+                x.party = c.getString(2);
+                x.total = c.getDouble(3);
+                x.cash = c.getDouble(4);
+                x.transfer = c.getDouble(5);
+                result.add(x);
+            }
+        }
+        return result;
+    }
+
+    public synchronized List<TransactionSummary> getRecentPurchases(long shiftId, int limit) {
+        List<TransactionSummary> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,created_at,supplier,total,cash_paid,transfer_paid,balance FROM purchases " +
+                        "WHERE shift_id=? ORDER BY created_at DESC,id DESC LIMIT ?",
+                new String[]{String.valueOf(shiftId), String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                TransactionSummary x = new TransactionSummary();
+                x.id = c.getLong(0);
+                x.createdAt = c.getLong(1);
+                x.party = c.getString(2);
+                x.total = c.getDouble(3);
+                x.cash = c.getDouble(4);
+                x.transfer = c.getDouble(5);
+                x.balance = c.getDouble(6);
+                result.add(x);
+            }
+        }
+        return result;
+    }
+
+    public synchronized double getShiftSalesTotal(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(total),0) FROM sales WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getShiftCashSales(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(cash_amount),0) FROM sales WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getShiftTransferSales(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(transfer_amount),0) FROM sales WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getShiftPurchaseTotal(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(total),0) FROM purchases WHERE shift_id=?", shiftId);
+    }
+
+    public synchronized double getShiftPurchaseBalance(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(balance),0) FROM purchases WHERE shift_id=?", shiftId);
+    }
+
+    private double getShiftTotal(String sql, long shiftId) {
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{String.valueOf(shiftId)})) {
+            return c.moveToFirst() ? c.getDouble(0) : 0d;
+        }
+    }
+
+    private boolean validAmount(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value) && value >= 0d;
+    }
+
     public synchronized String setPhysicalCount(long productId, double countedStock) {
         if (countedStock < 0 || Double.isNaN(countedStock) || Double.isInfinite(countedStock)) return "Introduce una existencia válida.";
         long shiftId = ensureOpenShift();
