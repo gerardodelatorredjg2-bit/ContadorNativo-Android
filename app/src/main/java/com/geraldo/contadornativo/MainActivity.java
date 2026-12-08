@@ -952,7 +952,7 @@ public class MainActivity extends Activity {
 
     private int parseNumber(String value) {
         if (value == null || value.trim().isEmpty()) return 0;
-        try { return (int) Math.round(Double.parseDouble(value.trim().replace(',', '.'))); }
+        try { return (int) Math.floor(Double.parseDouble(value.trim().replace(',', '.'))); }
         catch (Exception e) { return 0; }
     }
 
