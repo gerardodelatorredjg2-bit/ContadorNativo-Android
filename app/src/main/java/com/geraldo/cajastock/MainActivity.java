@@ -1,4 +1,4 @@
-package com.geraldo.cajastock;
+package com.elieser.cajastock;
 
 import android.app.Activity;
 import android.app.AlertDialog;
