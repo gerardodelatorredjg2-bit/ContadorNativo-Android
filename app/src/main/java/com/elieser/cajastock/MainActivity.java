@@ -1543,8 +1543,8 @@ public class MainActivity extends Activity {
                 "el campo de otras transferencias sirve solo para entradas que no sean ventas registradas. " +
                 "Los pagos a proveedores son salidas de dinero por mercancía; aparecen separados de los gastos operativos " +
                 "(transporte, electricidad, limpieza y similares). Por eso los gastos operativos pueden marcar 0 aunque hayas " +
-                "pagado una compra: el pago al proveedor aparece en su propia línea. Esta versión 1.2 se instala como aplicación " +
-                "paralela para conservar la 1.1; empieza con una base local independiente y no importa automáticamente el catálogo anterior.");
+                "pagado una compra: el pago al proveedor aparece en su propia línea. Esta versión 1.3 se instala como aplicación " +
+                "independiente de las anteriores: no borra sus datos, pero empieza con su propia base local y no importa automáticamente el catálogo anterior.");
         addHelpSection(guide, "6. Gastos y pagos a proveedores",
                 "Usa Registrar gasto para salidas como transporte o electricidad. No registres la compra de mercancía como gasto " +
                 "operativo: se registra desde Compras. Si una compra quedó pendiente, usa Abonar y selecciona el método de pago.");
@@ -1556,6 +1556,10 @@ public class MainActivity extends Activity {
                 "La información se guarda localmente en el almacenamiento privado de esta aplicación. No hay sincronización en la nube. " +
                 "Exporta los informes de los turnos importantes y conserva esos archivos. No uses Reiniciar datos salvo que quieras borrar " +
                 "el catálogo, movimientos y cierres guardados.");
+        addHelpSection(guide, "9. Tablets y teclado físico",
+                "La interfaz se ajusta a la anchura disponible y permite girar la pantalla a horizontal o vertical. En tablets con teclado físico, " +
+                "puedes navegar con Ctrl+1 Inicio, Ctrl+2 Ventas, Ctrl+3 Compras, Ctrl+4 Stock y Ctrl+5 Más. " +
+                "Usa Tab, las flechas y Enter para moverte por los controles compatibles.");
         addCard(guide, 12);
     }
 
