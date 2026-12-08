@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private static final String HISTORY = "history";
     private static final String SETTINGS = "settings";
     private static final String MORE = "more";
+    private static final String HELP = "help";
 
     private AppDatabase database;
     private LinearLayout root;
@@ -229,6 +230,7 @@ public class MainActivity extends Activity {
         else if (CASH.equals(currentTab)) renderCash();
         else if (HISTORY.equals(currentTab)) renderHistory();
         else if (MORE.equals(currentTab)) renderMore();
+        else if (HELP.equals(currentTab)) renderHelp();
         else renderSettings();
         renderNavigation();
     }
@@ -460,7 +462,7 @@ public class MainActivity extends Activity {
         AppDatabase.Shift shift = database.getCurrentShift();
         int pending = database.getUncountedCount(shift.id);
         double cash = database.getCashTotal(shift.id);
-        double transfer = shift.transferTotal;
+        double transfer = shift.transferTotal + database.getShiftTransferSales(shift.id);
         String message = "Turno #" + shift.number + "\n\n" +
                 "Efectivo contado: " + money(cash) + "\n" +
                 "Transferencias contadas: " + money(transfer) + "\n" +
