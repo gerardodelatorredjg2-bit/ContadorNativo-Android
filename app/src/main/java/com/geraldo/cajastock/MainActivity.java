@@ -908,7 +908,6 @@ public class MainActivity extends Activity {
         transferMethod.setTextColor(textColor());
         paymentMethods.addView(cashMethod);
         paymentMethods.addView(transferMethod);
-        paymentMethods.check(cashMethod.getId());
         checkout.addView(paymentMethods);
         TextView paymentHint = label("Se registrará automáticamente el total de " +
                 money(saleCartTotal()) + " en el método que selecciones. No tienes que escribir importes.", 10, mutedColor(), false);
@@ -924,9 +923,14 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
                 return;
             }
+            int selectedMethod = paymentMethods.getCheckedRadioButtonId();
+            if (selectedMethod == -1) {
+                Toast.makeText(this, "Selecciona si te pagaron en efectivo o por transferencia.", Toast.LENGTH_SHORT).show();
+                return;
+            }
             double saleTotal = saleCartTotal();
-            double cashValue = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? saleTotal : 0d;
-            double transferValue = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? saleTotal : 0d;
+            double cashValue = selectedMethod == cashMethod.getId() ? saleTotal : 0d;
+            double transferValue = selectedMethod == transferMethod.getId() ? saleTotal : 0d;
             String error = database.recordSale(new ArrayList<>(saleCart), customer.getText().toString(),
                     cashValue, transferValue, "");
             if (!error.isEmpty()) {
@@ -1121,7 +1125,6 @@ public class MainActivity extends Activity {
         paymentMethods.addView(cashMethod);
         paymentMethods.addView(transferMethod);
         paymentMethods.addView(pendingMethod);
-        paymentMethods.check(cashMethod.getId());
         checkout.addView(paymentMethods);
         TextView paymentHint = label("Total de la compra: " + money(purchaseCartTotal()) +
                 ". Elige una opción; si queda pendiente podrás abonar después.", 10, mutedColor(), false);
@@ -1137,9 +1140,14 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
                 return;
             }
+            int selectedMethod = paymentMethods.getCheckedRadioButtonId();
+            if (selectedMethod == -1) {
+                Toast.makeText(this, "Selecciona efectivo, transferencia o dejar pendiente.", Toast.LENGTH_SHORT).show();
+                return;
+            }
             double total = purchaseCartTotal();
-            double cashValue = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? total : 0d;
-            double transferValue = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? total : 0d;
+            double cashValue = selectedMethod == cashMethod.getId() ? total : 0d;
+            double transferValue = selectedMethod == transferMethod.getId() ? total : 0d;
             double balance = Math.max(0d, total - cashValue - transferValue);
             String error = database.recordPurchase(new ArrayList<>(purchaseCart), supplier.getText().toString(),
                     cashValue, transferValue, "");
@@ -1233,7 +1241,6 @@ public class MainActivity extends Activity {
         transferMethod.setTextColor(textColor());
         paymentMethods.addView(cashMethod);
         paymentMethods.addView(transferMethod);
-        paymentMethods.check(cashMethod.getId());
         form.addView(paymentMethods);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Abonar compra #" + purchase.id)
                 .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Guardar abono", null).create();
@@ -1243,8 +1250,13 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Introduce un abono válido.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            double c = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? value : 0d;
-            double t = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? value : 0d;
+            int selectedMethod = paymentMethods.getCheckedRadioButtonId();
+            if (selectedMethod == -1) {
+                Toast.makeText(this, "Selecciona el método de pago.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            double c = selectedMethod == cashMethod.getId() ? value : 0d;
+            double t = selectedMethod == transferMethod.getId() ? value : 0d;
             String error = database.addPurchasePayment(purchase.id, c, t, "Abono de proveedor");
             if (!error.isEmpty()) {
                 Toast.makeText(this, error, Toast.LENGTH_LONG).show();
