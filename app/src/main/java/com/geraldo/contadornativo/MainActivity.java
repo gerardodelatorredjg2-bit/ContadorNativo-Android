@@ -368,13 +368,14 @@ public class MainActivity extends Activity {
             total += qty * d;
             if (subtotals.containsKey(d)) subtotals.get(d).setText(currency(qty * d));
         }
-        long transfer = Math.max(0, parseNumber(billData.getOrDefault(-1L, "")));
+        double transfer = Math.max(0d, parseDecimal(billData.getOrDefault(-1L, "")));
+        double grandTotal = total + transfer;
         TextView c = findTextContaining(content, "Total en billetes:");
         TextView t = findTextContaining(content, "Total de transferencias:");
         TextView g = findTextContaining(content, "TOTAL GENERAL:");
         if (c != null) c.setText("Total en billetes: " + currency(total));
         if (t != null) t.setText("Total de transferencias: " + currency(transfer));
-        if (g != null) g.setText("TOTAL GENERAL: " + currency(total + transfer));
+        if (g != null) g.setText("TOTAL GENERAL: " + currency(grandTotal));
         footerCaption.setText("Total general");
         footerSub.setText(currency(total) + " en billetes + " + currency(transfer) + " en transferencias");
         footerNumber.setText(currency(total + transfer));
@@ -625,10 +626,10 @@ public class MainActivity extends Activity {
         int available = "day1".equals(activeDay) ? day1Available(p)
                 : Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
         int sold = soldFor(p, activeDay);
-        int price = priceFor(p, activeDay);
+        double price = priceFor(p, activeDay);
         views.available.setText(formatNumber(available));
         views.sold.setText(formatNumber(sold));
-        views.amount.setText(currency((long) sold * price));
+        views.amount.setText(currency(sold * price));
         updateInventoryFooter();
     }
 
@@ -648,7 +649,7 @@ public class MainActivity extends Activity {
             int final2 = day2Final(p);
             int cumulativeAvailable = p.saleDay ? 0 : Math.max(0, available1 + entries2 - parseNumber(p.d2.breaks));
             int cumulativeSold = sold1 + sold2;
-            long amount = (long) sold1 * priceFor(p, "day1") + (long) sold2 * priceFor(p, "day2");
+            double amount = sold1 * priceFor(p, "day1") + sold2 * priceFor(p, "day2");
             total += amount;
 
             LinearLayout card = vertical();
@@ -699,11 +700,11 @@ public class MainActivity extends Activity {
     }
 
     private void updateInventoryFooter() {
-        long total = 0;
+        double total = 0;
         for (Product p : inventory) {
-            if ("day1".equals(activeDay)) total += (long) soldFor(p, "day1") * priceFor(p, "day1");
-            else if ("day2".equals(activeDay)) total += (long) soldFor(p, "day2") * priceFor(p, "day2");
-            else total += (long) soldFor(p, "day1") * priceFor(p, "day1") + (long) soldFor(p, "day2") * priceFor(p, "day2");
+            if ("day1".equals(activeDay)) total += soldFor(p, "day1") * priceFor(p, "day1");
+            else if ("day2".equals(activeDay)) total += soldFor(p, "day2") * priceFor(p, "day2");
+            else total += soldFor(p, "day1") * priceFor(p, "day1") + soldFor(p, "day2") * priceFor(p, "day2");
         }
         footerCaption.setText("Total ventas");
         footerSub.setText("day1".equals(activeDay) ? "Total del Día 1" : ("day2".equals(activeDay) ? "Total del Día 2" : "Ventas acumuladas de ambos días"));
@@ -768,17 +769,17 @@ public class MainActivity extends Activity {
         String thin = repeat("─", 62);
         b.append(rule).append('\n').append("                 RESUMEN FINAL DE INVENTARIO\n").append(rule).append('\n');
         b.append("Fecha de exportación: ").append(new java.util.Date()).append("\n\n");
-        long grand = 0;
+        double grand = 0;
         String[] days = {"day1", "day2"};
         for (int i = 0; i < days.length; i++) {
             String day = days[i];
             b.append(i == 0 ? "DÍA 1\n" : "DÍA 2\n").append(thin).append('\n');
             b.append(String.format(Locale.ROOT, "%-23s%13s%13s%13s%14s%n", "PRODUCTO", "DISPONIBLE", "VENDIDOS", "FINAL", "IMPORTE"));
-            long dayTotal = 0;
+            double dayTotal = 0;
             for (Product p : inventory) {
                 int sold = soldFor(p, day);
-                int price = priceFor(p, day);
-                long amount = (long) sold * price;
+                double price = priceFor(p, day);
+                double amount = sold * price;
                 dayTotal += amount;
                 if (sold != 0 || amount != 0 || !p.hidden) {
                     int available = "day1".equals(day) ? day1Available(p)
@@ -883,14 +884,21 @@ public class MainActivity extends Activity {
         return Math.max(0, parseNumber(d.sold));
     }
 
-    private int priceFor(Product p, String day) {
+    private double priceFor(Product p, String day) {
         DayData d = "day1".equals(day) ? p.d1 : p.d2;
-        if (!d.price.isEmpty()) return Math.max(0, parseNumber(d.price));
-        return Math.max(0, parseNumber(p.d1.price));
+        if (!d.price.isEmpty()) return Math.max(0d, parseDecimal(d.price));
+        return Math.max(0d, parseDecimal(p.d1.price));
+    }
+
+    private double parseDecimal(String value) {
+        if (value == null || value.trim().isEmpty()) return 0d;
+        try { return Double.parseDouble(value.trim().replace(',', '.')); }
+        catch (Exception e) { return 0d; }
     }
 
     private String formatNumber(int value) { return numberFormat.format(value); }
     private String currency(long value) { return "$" + numberFormat.format(value); }
+    private String currency(double value) { return "$" + numberFormat.format(value); }
 
     private void loadData() {
         String billJson = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_BILLS, null);
