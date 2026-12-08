@@ -325,7 +325,7 @@ public class MainActivity extends Activity {
         TextView live = label("● EN CURSO", 10, 0xFFBDEBD9, true);
         live.setGravity(Gravity.CENTER);
         live.setPadding(dp(9), dp(8), dp(9), dp(8));
-        live.setBackground(shape(0x332FFFFFF, 0, 20));
+        live.setBackground(shape(0x33FFFFFF, 0, 20));
         row.addView(live);
         LinearLayout.LayoutParams rowLp = lp(-1, -2);
         rowLp.topMargin = dp(9);
