@@ -91,8 +91,79 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         darkMode = prefs.getBoolean("dark_mode", true);
         onboardingActive = !prefs.getBoolean(PREF_ONBOARDING_DONE, false);
+        if (savedInstanceState != null) {
+            currentTab = savedInstanceState.getString("current_tab", HOME);
+            onboardingStep = savedInstanceState.getInt("onboarding_step", 0);
+            if (!prefs.getBoolean(PREF_ONBOARDING_DONE, false)) {
+                onboardingActive = savedInstanceState.getBoolean("onboarding_active", true);
+            }
+            restoreCarts(savedInstanceState);
+        }
         buildShell();
         render();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("current_tab", currentTab);
+        outState.putInt("onboarding_step", onboardingStep);
+        outState.putBoolean("onboarding_active", onboardingActive);
+        saveCarts(outState);
+    }
+
+    private void saveCarts(Bundle outState) {
+        long[] saleIds = new long[saleCart.size()];
+        double[] saleQty = new double[saleCart.size()];
+        double[] salePrices = new double[saleCart.size()];
+        for (int i = 0; i < saleCart.size(); i++) {
+            AppDatabase.SaleLineInput line = saleCart.get(i);
+            saleIds[i] = line.productId;
+            saleQty[i] = line.quantity;
+            salePrices[i] = line.unitPrice;
+        }
+        outState.putLongArray("state_sale_ids", saleIds);
+        outState.putDoubleArray("state_sale_qty", saleQty);
+        outState.putDoubleArray("state_sale_prices", salePrices);
+
+        long[] purchaseIds = new long[purchaseCart.size()];
+        double[] purchaseQty = new double[purchaseCart.size()];
+        double[] purchaseCosts = new double[purchaseCart.size()];
+        for (int i = 0; i < purchaseCart.size(); i++) {
+            AppDatabase.PurchaseLineInput line = purchaseCart.get(i);
+            purchaseIds[i] = line.productId;
+            purchaseQty[i] = line.quantity;
+            purchaseCosts[i] = line.unitCost;
+        }
+        outState.putLongArray("state_purchase_ids", purchaseIds);
+        outState.putDoubleArray("state_purchase_qty", purchaseQty);
+        outState.putDoubleArray("state_purchase_costs", purchaseCosts);
+    }
+
+    private void restoreCarts(Bundle state) {
+        long[] saleIds = state.getLongArray("state_sale_ids");
+        double[] saleQty = state.getDoubleArray("state_sale_qty");
+        double[] salePrices = state.getDoubleArray("state_sale_prices");
+        if (saleIds != null && saleQty != null && salePrices != null) {
+            int count = Math.min(saleIds.length, Math.min(saleQty.length, salePrices.length));
+            for (int i = 0; i < count; i++) {
+                if (database.getProduct(saleIds[i]) != null && saleQty[i] > 0 && salePrices[i] >= 0) {
+                    saleCart.add(new AppDatabase.SaleLineInput(saleIds[i], saleQty[i], salePrices[i]));
+                }
+            }
+        }
+
+        long[] purchaseIds = state.getLongArray("state_purchase_ids");
+        double[] purchaseQty = state.getDoubleArray("state_purchase_qty");
+        double[] purchaseCosts = state.getDoubleArray("state_purchase_costs");
+        if (purchaseIds != null && purchaseQty != null && purchaseCosts != null) {
+            int count = Math.min(purchaseIds.length, Math.min(purchaseQty.length, purchaseCosts.length));
+            for (int i = 0; i < count; i++) {
+                if (database.getProduct(purchaseIds[i]) != null && purchaseQty[i] > 0 && purchaseCosts[i] >= 0) {
+                    purchaseCart.add(new AppDatabase.PurchaseLineInput(purchaseIds[i], purchaseQty[i], purchaseCosts[i]));
+                }
+            }
+        }
     }
 
     @Override
