@@ -1677,7 +1677,7 @@ public class MainActivity extends Activity {
         addCard(reset, 10);
 
         LinearLayout about = card();
-        about.addView(label("Caja & Stock · 1.0", 14, textColor(), true));
+        about.addView(label("Caja & Stock · 1.1.0", 14, textColor(), true));
         about.addView(label("Aplicación Android nativa · Uso sin conexión · Datos locales · Sin WebView", 11, mutedColor(), false));
         addCard(about, 10);
     }
