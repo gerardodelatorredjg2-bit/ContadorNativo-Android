@@ -3,7 +3,7 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:icon="@drawable/ic_brand"
-        android:label="Caja &amp; Stock"
+        android:label="Caja &amp; Stock 1.2"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
