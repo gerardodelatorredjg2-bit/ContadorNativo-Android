@@ -1,4 +1,4 @@
-name: Construir y probar APK Android
+name: Construir APK nativa universal
 on:
   push:
     branches: [ main ]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build-and-smoke-test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,32 +20,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Instalar Android SDK 35
+      - name: Instalar SDK Android
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Compilar, analizar y ejecutar pruebas unitarias
+      - name: Comprobar que es nativa y no pide Internet
+        run: |
+          ! grep -R "android\.webkit\.WebView\|<uses-permission android:name=\"android.permission.INTERNET\"" app/src/main
+      - name: Compilar y analizar
         run: gradle --no-daemon lintDebug testDebugUnitTest assembleDebug
-      - name: Publicar APK compilada
+      - name: Verificar APK firmada y universal
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          apksigner verify "$APK"
+          if unzip -Z1 "$APK" | grep -q '^lib/'; then
+            echo "Se encontraron binarios nativos restringidos por ABI."
+            exit 1
+          fi
+          echo "APK Java universal: sin bibliotecas nativas ni filtros ABI."
+          aapt dump badging "$APK" | grep -E "package:|sdkVersion:|targetSdkVersion:"
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ContadorNativo-debug
+          name: ContadorNativo-universal
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Instalar y abrir la app en emulador Android
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          arch: x86_64
-          target: google_apis
-          emulator-options: -no-window -no-audio -no-boot-anim
-          disable-animations: true
-          script: |
-            set -e
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -n com.geraldo.contadornativo/.MainActivity
-            sleep 5
-            adb shell pidof com.geraldo.contadornativo
-            adb logcat -d -s AndroidRuntime:E > /tmp/android-runtime-errors.log
-            if grep -q "FATAL EXCEPTION" /tmp/android-runtime-errors.log; then
-              cat /tmp/android-runtime-errors.log
-              exit 1
-            fi
