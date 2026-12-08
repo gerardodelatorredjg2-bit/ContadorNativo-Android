@@ -1375,7 +1375,8 @@ public class MainActivity extends Activity {
                 "el campo de otras transferencias sirve solo para entradas que no sean ventas registradas. " +
                 "Los pagos a proveedores son salidas de dinero por mercancía; aparecen separados de los gastos operativos " +
                 "(transporte, electricidad, limpieza y similares). Por eso los gastos operativos pueden marcar 0 aunque hayas " +
-                "pagado una compra: el pago al proveedor aparece en su propia línea.");
+                "pagado una compra: el pago al proveedor aparece en su propia línea. Al actualizar desde la versión anterior, " +
+                "el turno abierto ajusta automáticamente el total manual antiguo para no duplicar las transferencias de ventas.");
         addHelpSection(guide, "6. Gastos y pagos a proveedores",
                 "Usa Registrar gasto para salidas como transporte o electricidad. No registres la compra de mercancía como gasto " +
                 "operativo: se registra desde Compras. Si una compra quedó pendiente, usa Abonar y selecciona el método de pago.");
