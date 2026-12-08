@@ -768,6 +768,458 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    private double saleCartTotal() {
+        double total = 0d;
+        for (AppDatabase.SaleLineInput item : saleCart) total += item.quantity * item.unitPrice;
+        return total;
+    }
+
+    private double purchaseCartTotal() {
+        double total = 0d;
+        for (AppDatabase.PurchaseLineInput item : purchaseCart) total += item.quantity * item.unitCost;
+        return total;
+    }
+
+    private void renderSales() {
+        AppDatabase.Shift shift = database.getCurrentShift();
+        heading("Ventas", "Registra cada cobro y descuenta el stock al confirmar.");
+
+        LinearLayout summary = card();
+        summary.addView(label("VENTAS REGISTRADAS EN ESTE TURNO", 9, mutedColor(), true));
+        summary.addView(label(money(database.getShiftSalesTotal(shift.id)), 24, primaryColor(), true));
+        LinearLayout paySummary = horizontal();
+        paySummary.addView(label("Efectivo " + money(database.getShiftCashSales(shift.id)), 11, mutedColor(), false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        paySummary.addView(label("Transferencia " + money(database.getShiftTransferSales(shift.id)), 11, mutedColor(), false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams payLp = lp(-1, -2);
+        payLp.topMargin = dp(6);
+        summary.addView(paySummary, payLp);
+        addCard(summary, 12);
+
+        LinearLayout cart = card();
+        cart.addView(label("Venta actual", 16, textColor(), true));
+        if (saleCart.isEmpty()) {
+            TextView empty = label("Todavía no has añadido productos.", 12, mutedColor(), false);
+            LinearLayout.LayoutParams emptyLp = lp(-1, -2);
+            emptyLp.topMargin = dp(7);
+            cart.addView(empty, emptyLp);
+        } else {
+            for (int i = 0; i < saleCart.size(); i++) {
+                final int index = i;
+                AppDatabase.SaleLineInput line = saleCart.get(i);
+                AppDatabase.Product product = database.getProduct(line.productId);
+                String productName = product == null ? "Producto no disponible" : product.name;
+                LinearLayout row = horizontal();
+                LinearLayout info = vertical();
+                info.addView(label(productName, 13, textColor(), true));
+                info.addView(label(quantity(line.quantity) + " × " + money(line.unitPrice) +
+                        " = " + money(line.quantity * line.unitPrice), 11, mutedColor(), false));
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                Button remove = actionButton("Quitar", false, true);
+                row.addView(remove, lp(-2, 36));
+                remove.setOnClickListener(v -> { saleCart.remove(index); render(); });
+                LinearLayout.LayoutParams rowLp = lp(-1, -2);
+                rowLp.topMargin = dp(8);
+                cart.addView(row, rowLp);
+                View divider = new View(this);
+                divider.setBackgroundColor(borderColor());
+                cart.addView(divider, lp(-1, 1));
+            }
+        }
+        LinearLayout totalRow = horizontal();
+        totalRow.addView(label("TOTAL A COBRAR", 11, mutedColor(), true), new LinearLayout.LayoutParams(0, -2, 1));
+        totalRow.addView(label(money(saleCartTotal()), 20, primaryColor(), true));
+        LinearLayout.LayoutParams totalLp = lp(-1, -2);
+        totalLp.topMargin = dp(12);
+        cart.addView(totalRow, totalLp);
+        addCard(cart, 10);
+
+        LinearLayout tools = horizontal();
+        EditText search = input("Buscar producto para vender", false);
+        tools.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams toolsLp = lp(-1, -2);
+        toolsLp.topMargin = dp(14);
+        page.addView(tools, toolsLp);
+        LinearLayout catalog = vertical();
+        LinearLayout.LayoutParams catLp = lp(-1, -2);
+        catLp.topMargin = dp(6);
+        page.addView(catalog, catLp);
+        renderSaleCatalog(catalog, "");
+        search.addTextChangedListener(watcher(q -> renderSaleCatalog(catalog, q)));
+
+        LinearLayout checkout = card();
+        checkout.addView(label("Cobro", 16, textColor(), true));
+        EditText customer = input("Nombre del cliente (opcional)", false);
+        EditText cash = input("0", true);
+        EditText transfer = input("0", true);
+        cash.setText(decimalString(saleCartTotal()));
+        transfer.setText("0");
+        addGap(checkout, 7);
+        fieldLabel(checkout, "Cliente", customer);
+        addGap(checkout, 8);
+        fieldLabel(checkout, "Importe recibido en efectivo", cash);
+        addGap(checkout, 8);
+        fieldLabel(checkout, "Importe recibido por transferencia", transfer);
+        TextView paymentHint = label("Los dos importes deben sumar exactamente " + money(saleCartTotal()) + ".", 10, mutedColor(), false);
+        LinearLayout.LayoutParams hintLp = lp(-1, -2);
+        hintLp.topMargin = dp(7);
+        checkout.addView(paymentHint, hintLp);
+        Button confirm = actionButton("Confirmar y cobrar venta", true, false);
+        LinearLayout.LayoutParams confirmLp = lp(-1, 48);
+        confirmLp.topMargin = dp(12);
+        checkout.addView(confirm, confirmLp);
+        confirm.setOnClickListener(v -> {
+            if (saleCart.isEmpty()) {
+                Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            double cashValue = decimal(cash.getText().toString());
+            double transferValue = decimal(transfer.getText().toString());
+            if (Double.isNaN(cashValue) || Double.isNaN(transferValue) ||
+                    cashValue < 0 || transferValue < 0) {
+                Toast.makeText(this, "Revisa los importes recibidos.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String error = database.recordSale(new ArrayList<>(saleCart), customer.getText().toString(),
+                    cashValue, transferValue, "");
+            if (!error.isEmpty()) {
+                new AlertDialog.Builder(this).setTitle("No se pudo completar la venta")
+                        .setMessage(error).setPositiveButton("Entendido", null).show();
+                return;
+            }
+            double paid = saleCartTotal();
+            saleCart.clear();
+            Toast.makeText(this, "Venta registrada. El inventario se ha actualizado.", Toast.LENGTH_LONG).show();
+            render();
+            new AlertDialog.Builder(this).setTitle("Venta completada")
+                    .setMessage("Total cobrado: " + money(paid) + "\nEl stock se ha descontado automáticamente.")
+                    .setPositiveButton("Aceptar", null).show();
+        });
+        addCard(checkout, 12);
+
+        List<AppDatabase.TransactionSummary> recent = database.getRecentSales(shift.id, 8);
+        if (!recent.isEmpty()) {
+            LinearLayout history = card();
+            history.addView(label("Ventas recientes", 16, textColor(), true));
+            for (AppDatabase.TransactionSummary sale : recent) {
+                LinearLayout row = horizontal();
+                LinearLayout info = vertical();
+                info.addView(label("Venta #" + sale.id +
+                        (sale.party.isEmpty() ? "" : " · " + sale.party), 12, textColor(), true));
+                info.addView(label(dateTime(sale.createdAt) + " · Efectivo " + money(sale.cash) +
+                        " · Transfer. " + money(sale.transfer), 10, mutedColor(), false));
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                row.addView(label(money(sale.total), 14, primaryColor(), true));
+                LinearLayout.LayoutParams rowLp = lp(-1, -2);
+                rowLp.topMargin = dp(9);
+                history.addView(row, rowLp);
+                View divider = new View(this);
+                divider.setBackgroundColor(borderColor());
+                history.addView(divider, lp(-1, 1));
+            }
+            addCard(history, 12);
+        }
+    }
+
+    private void renderSaleCatalog(LinearLayout list, String query) {
+        list.removeAllViews();
+        List<AppDatabase.Product> products = database.getProducts(query);
+        if (products.isEmpty()) {
+            list.addView(label(query == null || query.trim().isEmpty()
+                    ? "Añade productos en Stock para empezar a vender."
+                    : "No se encontraron productos.", 11, mutedColor(), false));
+            return;
+        }
+        for (AppDatabase.Product product : products) {
+            LinearLayout row = card();
+            LinearLayout info = vertical();
+            info.addView(label(product.name, 13, textColor(), true));
+            info.addView(label("Disponible: " + quantity(product.stock) + " " + product.unit +
+                    " · Precio: " + money(product.price), 10, mutedColor(), false));
+            LinearLayout top = horizontal();
+            top.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            Button add = actionButton(product.stock > 0 ? "Añadir" : "Agotado", true, false);
+            add.setEnabled(product.stock > 0);
+            top.addView(add, lp(-2, 38));
+            row.addView(top);
+            add.setOnClickListener(v -> showAddSaleItemDialog(product));
+            addCard(list, 6);
+            list.addView(row);
+        }
+    }
+
+    private void showAddSaleItemDialog(AppDatabase.Product product) {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), 0);
+        form.addView(label("Disponible: " + quantity(product.stock) + " " + product.unit, 11, mutedColor(), false));
+        addGap(form, 8);
+        EditText qty = input("Cantidad", true);
+        EditText price = input("Precio unitario", true);
+        qty.setText("1");
+        price.setText(decimalString(product.price));
+        fieldLabel(form, "Cantidad", qty);
+        addGap(form, 8);
+        fieldLabel(form, "Precio de venta por unidad", price);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Añadir a la venta")
+                .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Añadir", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double amount = decimal(qty.getText().toString());
+            double unitPrice = decimal(price.getText().toString());
+            if (!(amount > 0) || Double.isNaN(amount) || Double.isInfinite(amount) ||
+                    unitPrice < 0 || Double.isNaN(unitPrice) || Double.isInfinite(unitPrice)) {
+                Toast.makeText(this, "Introduce una cantidad y un precio válidos.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            double existing = 0d;
+            AppDatabase.SaleLineInput existingLine = null;
+            for (AppDatabase.SaleLineInput line : saleCart) {
+                if (line.productId == product.id) { existing += line.quantity; existingLine = line; }
+            }
+            if (existing + amount > product.stock + 0.0000001d) {
+                Toast.makeText(this, "No hay suficiente stock para esa cantidad.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (existingLine == null) saleCart.add(new AppDatabase.SaleLineInput(product.id, amount, unitPrice));
+            else {
+                existingLine.quantity += amount;
+                existingLine.unitPrice = unitPrice;
+            }
+            dialog.dismiss();
+            render();
+        }));
+        dialog.show();
+    }
+
+    private void renderPurchases() {
+        AppDatabase.Shift shift = database.getCurrentShift();
+        heading("Compras", "Registra la mercancía recibida y el pago al proveedor.");
+
+        LinearLayout summary = card();
+        summary.addView(label("COMPRAS REGISTRADAS EN ESTE TURNO", 9, mutedColor(), true));
+        summary.addView(label(money(database.getShiftPurchaseTotal(shift.id)), 24, primaryColor(), true));
+        summary.addView(label("Pendiente de pago a proveedores: " +
+                money(database.getShiftPurchaseBalance(shift.id)), 11,
+                database.getShiftPurchaseBalance(shift.id) > 0 ? dangerColor() : mutedColor(), true));
+        addCard(summary, 12);
+
+        LinearLayout cart = card();
+        cart.addView(label("Compra actual", 16, textColor(), true));
+        if (purchaseCart.isEmpty()) {
+            TextView empty = label("Añade los productos que has recibido.", 12, mutedColor(), false);
+            LinearLayout.LayoutParams emptyLp = lp(-1, -2);
+            emptyLp.topMargin = dp(7);
+            cart.addView(empty, emptyLp);
+        } else {
+            for (int i = 0; i < purchaseCart.size(); i++) {
+                final int index = i;
+                AppDatabase.PurchaseLineInput line = purchaseCart.get(i);
+                AppDatabase.Product product = database.getProduct(line.productId);
+                String productName = product == null ? "Producto no disponible" : product.name;
+                LinearLayout row = horizontal();
+                LinearLayout info = vertical();
+                info.addView(label(productName, 13, textColor(), true));
+                info.addView(label(quantity(line.quantity) + " × " + money(line.unitCost) +
+                        " = " + money(line.quantity * line.unitCost), 11, mutedColor(), false));
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                Button remove = actionButton("Quitar", false, true);
+                row.addView(remove, lp(-2, 36));
+                remove.setOnClickListener(v -> { purchaseCart.remove(index); render(); });
+                LinearLayout.LayoutParams rowLp = lp(-1, -2);
+                rowLp.topMargin = dp(8);
+                cart.addView(row, rowLp);
+                View divider = new View(this);
+                divider.setBackgroundColor(borderColor());
+                cart.addView(divider, lp(-1, 1));
+            }
+        }
+        LinearLayout totalRow = horizontal();
+        totalRow.addView(label("TOTAL DE COMPRA", 11, mutedColor(), true), new LinearLayout.LayoutParams(0, -2, 1));
+        totalRow.addView(label(money(purchaseCartTotal()), 20, primaryColor(), true));
+        LinearLayout.LayoutParams totalLp = lp(-1, -2);
+        totalLp.topMargin = dp(12);
+        cart.addView(totalRow, totalLp);
+        addCard(cart, 10);
+
+        LinearLayout tools = horizontal();
+        EditText search = input("Buscar producto recibido", false);
+        tools.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams toolsLp = lp(-1, -2);
+        toolsLp.topMargin = dp(14);
+        page.addView(tools, toolsLp);
+        LinearLayout catalog = vertical();
+        LinearLayout.LayoutParams catLp = lp(-1, -2);
+        catLp.topMargin = dp(6);
+        page.addView(catalog, catLp);
+        renderPurchaseCatalog(catalog, "");
+        search.addTextChangedListener(watcher(q -> renderPurchaseCatalog(catalog, q)));
+
+        LinearLayout checkout = card();
+        checkout.addView(label("Proveedor y pago", 16, textColor(), true));
+        EditText supplier = input("Nombre del proveedor (opcional)", false);
+        EditText cash = input("Importe pagado en efectivo", true);
+        EditText transfer = input("Importe pagado por transferencia", true);
+        cash.setText(decimalString(purchaseCartTotal()));
+        transfer.setText("0");
+        addGap(checkout, 7);
+        fieldLabel(checkout, "Proveedor", supplier);
+        addGap(checkout, 8);
+        fieldLabel(checkout, "Pagado en efectivo", cash);
+        addGap(checkout, 8);
+        fieldLabel(checkout, "Pagado por transferencia", transfer);
+        TextView paymentHint = label("Total " + money(purchaseCartTotal()) +
+                ". Puedes dejar parte pendiente; solo lo pagado se registra como salida de dinero.", 10, mutedColor(), false);
+        LinearLayout.LayoutParams hintLp = lp(-1, -2);
+        hintLp.topMargin = dp(7);
+        checkout.addView(paymentHint, hintLp);
+        Button confirm = actionButton("Confirmar compra y sumar al stock", true, false);
+        LinearLayout.LayoutParams confirmLp = lp(-1, 48);
+        confirmLp.topMargin = dp(12);
+        checkout.addView(confirm, confirmLp);
+        confirm.setOnClickListener(v -> {
+            if (purchaseCart.isEmpty()) {
+                Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            double cashValue = decimal(cash.getText().toString());
+            double transferValue = decimal(transfer.getText().toString());
+            if (Double.isNaN(cashValue) || Double.isNaN(transferValue) ||
+                    cashValue < 0 || transferValue < 0) {
+                Toast.makeText(this, "Revisa los importes pagados.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            double total = purchaseCartTotal();
+            if (cashValue + transferValue > total + 0.011d) {
+                Toast.makeText(this, "El importe pagado supera el total de la compra.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            double balance = Math.max(0d, total - cashValue - transferValue);
+            String error = database.recordPurchase(new ArrayList<>(purchaseCart), supplier.getText().toString(),
+                    cashValue, transferValue, "");
+            if (!error.isEmpty()) {
+                new AlertDialog.Builder(this).setTitle("No se pudo guardar la compra")
+                        .setMessage(error).setPositiveButton("Entendido", null).show();
+                return;
+            }
+            purchaseCart.clear();
+            render();
+            new AlertDialog.Builder(this).setTitle("Compra registrada")
+                    .setMessage("Se añadieron las unidades al stock.\nTotal: " + money(total) +
+                            "\nPendiente de pago: " + money(balance))
+                    .setPositiveButton("Aceptar", null).show();
+        });
+        addCard(checkout, 12);
+
+        List<AppDatabase.TransactionSummary> recent = database.getRecentPurchases(shift.id, 8);
+        if (!recent.isEmpty()) {
+            LinearLayout history = card();
+            history.addView(label("Compras recientes", 16, textColor(), true));
+            for (AppDatabase.TransactionSummary purchase : recent) {
+                LinearLayout row = horizontal();
+                LinearLayout info = vertical();
+                info.addView(label("Compra #" + purchase.id +
+                        (purchase.party.isEmpty() ? "" : " · " + purchase.party), 12, textColor(), true));
+                info.addView(label(dateTime(purchase.createdAt) + " · Pagado " +
+                        money(purchase.cash + purchase.transfer), 10, mutedColor(), false));
+                if (purchase.balance > 0) info.addView(label("Pendiente: " + money(purchase.balance), 10, dangerColor(), true));
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                row.addView(label(money(purchase.total), 14, primaryColor(), true));
+                LinearLayout.LayoutParams rowLp = lp(-1, -2);
+                rowLp.topMargin = dp(9);
+                history.addView(row, rowLp);
+                View divider = new View(this);
+                divider.setBackgroundColor(borderColor());
+                history.addView(divider, lp(-1, 1));
+            }
+            addCard(history, 12);
+        }
+    }
+
+    private void renderPurchaseCatalog(LinearLayout list, String query) {
+        list.removeAllViews();
+        List<AppDatabase.Product> products = database.getProducts(query);
+        if (products.isEmpty()) {
+            list.addView(label("Primero registra el producto en Stock para poder comprarlo.", 11, mutedColor(), false));
+            return;
+        }
+        for (AppDatabase.Product product : products) {
+            LinearLayout row = card();
+            LinearLayout info = vertical();
+            info.addView(label(product.name, 13, textColor(), true));
+            info.addView(label("En stock: " + quantity(product.stock) + " " + product.unit +
+                    " · Coste guardado: " + money(product.costPrice), 10, mutedColor(), false));
+            LinearLayout top = horizontal();
+            top.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            Button add = actionButton("Añadir", true, false);
+            top.addView(add, lp(-2, 38));
+            row.addView(top);
+            add.setOnClickListener(v -> showAddPurchaseItemDialog(product));
+            addCard(list, 6);
+            list.addView(row);
+        }
+    }
+
+    private void showAddPurchaseItemDialog(AppDatabase.Product product) {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(5), dp(4), 0);
+        form.addView(label("Las unidades se sumarán al inventario al confirmar la compra.", 11, mutedColor(), false));
+        addGap(form, 8);
+        EditText qty = input("Cantidad recibida", true);
+        EditText cost = input("Coste por unidad", true);
+        qty.setText("1");
+        cost.setText(decimalString(product.costPrice));
+        fieldLabel(form, "Cantidad recibida", qty);
+        addGap(form, 8);
+        fieldLabel(form, "Coste de compra por unidad", cost);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Añadir a la compra")
+                .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Añadir", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double amount = decimal(qty.getText().toString());
+            double unitCost = decimal(cost.getText().toString());
+            if (!(amount > 0) || Double.isNaN(amount) || Double.isInfinite(amount) ||
+                    unitCost < 0 || Double.isNaN(unitCost) || Double.isInfinite(unitCost)) {
+                Toast.makeText(this, "Introduce una cantidad y un coste válidos.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            AppDatabase.PurchaseLineInput found = null;
+            for (AppDatabase.PurchaseLineInput line : purchaseCart) {
+                if (line.productId == product.id) { found = line; break; }
+            }
+            if (found == null) purchaseCart.add(new AppDatabase.PurchaseLineInput(product.id, amount, unitCost));
+            else {
+                found.quantity += amount;
+                found.unitCost = unitCost;
+            }
+            dialog.dismiss();
+            render();
+        }));
+        dialog.show();
+    }
+
+    private void renderMore() {
+        heading("Más opciones", "Herramientas de caja y administración del negocio.");
+        addMoreOption("Caja", "Conteo de billetes, monedas y transferencias declaradas.", "$", CASH);
+        addMoreOption("Turnos e informes", "Cierres guardados, detalles y exportación de informes.", "◷", HISTORY);
+        addMoreOption("Ajustes", "Apariencia, almacenamiento local y reinicio de datos.", "⚙", SETTINGS);
+    }
+
+    private void addMoreOption(String title, String subtitle, String icon, String target) {
+        LinearLayout item = card();
+        LinearLayout row = horizontal();
+        TextView symbol = label(icon, 22, primaryColor(), true);
+        symbol.setGravity(Gravity.CENTER);
+        row.addView(symbol, lp(42, 42));
+        LinearLayout info = vertical();
+        info.addView(label(title, 15, textColor(), true));
+        info.addView(label(subtitle, 11, mutedColor(), false));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, -2, 1);
+        infoLp.leftMargin = dp(9);
+        row.addView(info, infoLp);
+        item.addView(row);
+        item.setOnClickListener(v -> { currentTab = target; render(); });
+        addCard(item, 10);
+    }
+
     private void renderCash() {
         AppDatabase.Shift shift = database.getCurrentShift();
         heading("Caja", "Cuenta billetes y añade pagos por transferencia.");
