@@ -988,6 +988,11 @@ public final class AppDatabase extends SQLiteOpenHelper {
             try (Cursor c = db.rawQuery("SELECT transfer_total FROM shifts WHERE id=?", new String[]{String.valueOf(shiftId)})) {
                 if (c.moveToFirst()) transfers = c.getDouble(0);
             }
+            // Las transferencias cobradas en ventas se suman automáticamente a las otras declaradas.
+            try (Cursor c = db.rawQuery("SELECT COALESCE(SUM(transfer_amount),0) FROM sales WHERE shift_id=?",
+                    new String[]{String.valueOf(shiftId)})) {
+                if (c.moveToFirst()) transfers += c.getDouble(0);
+            }
             ContentValues close = new ContentValues();
             close.put("ended_at", System.currentTimeMillis());
             close.put("status", "CLOSED");
@@ -1019,8 +1024,9 @@ public final class AppDatabase extends SQLiteOpenHelper {
             int q = getBillQuantity(shiftId, d);
             if (q > 0) b.append("$").append(d).append(" x ").append(q).append(" = $").append(d * q).append("\n");
         }
-        b.append("Efectivo: $").append(shift.cashTotal).append("\n");
-        b.append("Transferencias: $").append(shift.transferTotal).append("\n");
+        b.append("Efectivo contado: $").append(shift.cashTotal).append("\n");
+        b.append("Transferencias totales: $").append(shift.transferTotal).append("\n");
+        b.append("Transferencias recibidas por ventas: $").append(getShiftTransferSales(shiftId)).append("\n");
         b.append("Total dinero contado: $").append(shift.grandTotal).append("\n\n");
         b.append("RESUMEN DE INVENTARIO\n");
         b.append("Producto | Inicial | Entradas | Mermas | Final | Vendido | Precio | Importe\n");
@@ -1036,10 +1042,15 @@ public final class AppDatabase extends SQLiteOpenHelper {
         b.append("Transferencias recibidas: $").append(getShiftTransferSales(shiftId)).append("\n\n");
         b.append("COMPRAS REGISTRADAS\n");
         b.append("Total comprado: $").append(getShiftPurchaseTotal(shiftId)).append("\n");
-        b.append("Pagado a proveedores en este turno: $").append(getShiftPurchasePaid(shiftId)).append("\n");
+        double supplierPaid = getShiftPurchasePaid(shiftId);
+        double operatingExpenses = getShiftExpenseTotal(shiftId);
+        b.append("Pagado a proveedores en este turno: $").append(supplierPaid).append("\n");
         b.append("Saldo pendiente de las compras de este turno: $").append(getShiftPurchaseBalance(shiftId)).append("\n\n");
-        b.append("GASTOS DEL TURNO\n");
-        b.append("Total: $").append(getShiftExpenseTotal(shiftId)).append("\n");
+        b.append("SALIDAS DE DINERO\n");
+        b.append("Pagos a proveedores: $").append(supplierPaid).append("\n");
+        b.append("Gastos operativos: $").append(operatingExpenses).append("\n");
+        b.append("Total de salidas registradas: $").append(supplierPaid + operatingExpenses).append("\n\n");
+        b.append("DETALLE DE GASTOS OPERATIVOS\n");
         b.append("En efectivo: $").append(getShiftCashExpenses(shiftId)).append("\n");
         b.append("Por transferencia: $").append(getShiftTransferExpenses(shiftId)).append("\n\n");
         b.append("Ventas estimadas por inventario (conteo): $").append(shift.inventorySales).append("\n");
