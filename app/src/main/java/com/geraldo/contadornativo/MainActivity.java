@@ -446,7 +446,7 @@ public class MainActivity extends Activity {
             total += qty * d;
             if (subtotals.containsKey(d)) subtotals.get(d).setText(currency(qty * d));
         }
-        double transfer = Math.max(0d, parseDecimal(billData.getOrDefault(-1L, "")));
+        double transfer = Math.max(0d, parseDecimal(getBillValue(-1L)));
         double grandTotal = total + transfer;
         TextView c = findTextContaining(content, "Total en billetes:");
         TextView t = findTextContaining(content, "Total de transferencias:");
