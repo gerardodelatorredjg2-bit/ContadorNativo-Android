@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private String activeView = "bills";
     private String activeDay = "day1";
     private boolean showHidden = false;
+    private boolean darkMode = false;
     private String exportText = "";
 
     private static class DayData {
@@ -140,6 +141,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         numberFormat.setGroupingUsed(true);
         loadData();
+        darkMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("dark_mode", false);
         buildShell();
         renderCurrent();
     }
@@ -150,9 +152,9 @@ public class MainActivity extends Activity {
 
     private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
+        d.setColor(themeBackground(color));
         d.setCornerRadius(dp(radiusDp));
-        if (strokeColor != 0) d.setStroke(dp(1), strokeColor);
+        if (strokeColor != 0) d.setStroke(dp(1), themeStroke(strokeColor));
         return d;
     }
 
@@ -160,7 +162,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(value);
         t.setTextSize(size);
-        t.setTextColor(color);
+        t.setTextColor(themeText(color));
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
@@ -184,7 +186,7 @@ public class MainActivity extends Activity {
 
     private void buildShell() {
         root = vertical();
-        root.setBackgroundColor(0xFFF3F6FB);
+        root.setBackgroundColor(themeBackground(0xFFF3F6FB));
         root.setFitsSystemWindows(true);
         root.setPadding(dp(12), dp(10), dp(12), dp(10));
         setContentView(root);
@@ -193,13 +195,18 @@ public class MainActivity extends Activity {
         tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
         tabs.setBackground(rounded(0xFFE8EEF7, 0, 14));
         Button bills = tabButton("Contador de billetes");
-        Button inv = tabButton("Cuadre de inventario");
+        Button inv = tabButton("Inventario");
+        Button settings = tabButton("Ajustes");
         bills.setOnClickListener(v -> { activeView = "bills"; renderCurrent(); });
         inv.setOnClickListener(v -> { activeView = "inventory"; renderCurrent(); });
+        settings.setOnClickListener(v -> { activeView = "settings"; renderCurrent(); });
         tabs.addView(bills, new LinearLayout.LayoutParams(0, dp(46), 1));
         LinearLayout.LayoutParams invLp = new LinearLayout.LayoutParams(0, dp(46), 1);
         invLp.leftMargin = dp(5);
         tabs.addView(inv, invLp);
+        LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(0, dp(46), 0.8f);
+        settingsLp.leftMargin = dp(5);
+        tabs.addView(settings, settingsLp);
         root.addView(tabs, lp(-1, -2));
 
         ScrollView scroll = new ScrollView(this);
@@ -214,7 +221,7 @@ public class MainActivity extends Activity {
         LinearLayout footer = horizontal();
         footer.setPadding(dp(16), dp(12), dp(16), dp(12));
         footer.setBackground(rounded(0xFF152238, 0, 16));
-        footer.setElevation(dp(5));
+        if (android.os.Build.VERSION.SDK_INT >= 21) footer.setElevation(dp(5));
         LinearLayout labels = vertical();
         footerCaption = text("Total billetes", 11, 0xFF94A3B8, true);
         footerSub = text("0 billetes", 12, 0xFF94A3B8, false);
@@ -237,7 +244,7 @@ public class MainActivity extends Activity {
         b.setTextSize(12);
         b.setAllCaps(false);
         b.setPadding(dp(5), 0, dp(5), 0);
-        b.setTextColor(0xFF152238);
+        b.setTextColor(themeText(0xFF152238));
         b.setBackground(rounded(0xFFFFFFFF, 0xFFDCE4EF, 10));
         return b;
     }
@@ -252,14 +259,85 @@ public class MainActivity extends Activity {
         int bg = primary ? 0xFF2563EB : (danger ? 0xFFFFF7F7 : 0xFFFFFFFF);
         int fg = primary ? 0xFFFFFFFF : (danger ? 0xFFDC2626 : 0xFF152238);
         int stroke = danger ? 0xFFFECACA : 0xFFCBD5E1;
-        b.setTextColor(fg);
+        b.setTextColor(themeText(fg));
         b.setBackground(rounded(bg, stroke, 10));
         return b;
     }
 
     private void renderCurrent() {
         content.removeAllViews();
-        if ("bills".equals(activeView)) renderBills(); else renderInventory();
+        if ("bills".equals(activeView)) renderBills(); else if ("inventory".equals(activeView)) renderInventory(); else renderSettings();
+    }
+
+
+    private String getBillValue(long key) {
+        String value = billData.get(key);
+        return value == null ? "" : value;
+    }
+
+    private int themeBackground(int light) {
+        if (!darkMode) return light;
+        switch (light) {
+            case 0xFFFFFFFF: return 0xFF202936;
+            case 0xFFF3F6FB: return 0xFF111821;
+            case 0xFFE8EEF7: case 0xFFEFF4FA: return 0xFF202B38;
+            case 0xFFF8FAFC: case 0xFFEFF6FF: return 0xFF1A2531;
+            case 0xFFFFF7F7: return 0xFF342326;
+            default: return light;
+        }
+    }
+
+    private int themeStroke(int light) {
+        if (!darkMode) return light;
+        if (light == 0) return 0;
+        return 0xFF3A4858;
+    }
+
+    private int themeText(int light) {
+        if (!darkMode) return light;
+        switch (light) {
+            case 0xFF152238: case 0xFF475569: case 0xFF64748B: return 0xFFE3EAF2;
+            case 0xFF1D4ED8: return 0xFF8AB4FF;
+            case 0xFF0F766E: return 0xFF6DD6C4;
+            case 0xFFDC2626: return 0xFFFF8A8A;
+            case 0xFF94A3B8: return 0xFFAFBBC9;
+            default: return light;
+        }
+    }
+
+    private void renderSettings() {
+        addHeading(content, "Ajustes", "Personaliza la apariencia y el comportamiento de la aplicación.");
+        LinearLayout card = vertical();
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(rounded(0xFFFFFFFF, 0xFFDCE4EF, 12));
+        LinearLayout.LayoutParams cardLp = lp(-1, -2);
+        cardLp.topMargin = dp(12);
+        content.addView(card, cardLp);
+        card.addView(text("Apariencia", 16, 0xFF152238, true));
+        CheckBox dark = new CheckBox(this);
+        dark.setText("Usar tema oscuro");
+        dark.setTextSize(14);
+        dark.setTextColor(themeText(0xFF152238));
+        dark.setChecked(darkMode);
+        LinearLayout.LayoutParams darkLp = lp(-1, 52);
+        darkLp.topMargin = dp(6);
+        card.addView(dark, darkLp);
+        dark.setOnCheckedChangeListener((button, checked) -> {
+            darkMode = checked;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("dark_mode", checked).apply();
+            buildShell();
+            renderCurrent();
+        });
+        TextView local = text("Almacenamiento local", 16, 0xFF152238, true);
+        LinearLayout.LayoutParams localLp = lp(-1, -2);
+        localLp.topMargin = dp(18);
+        card.addView(local, localLp);
+        card.addView(text("Los conteos, productos y ajustes se guardan en el espacio privado de esta aplicación. No necesita Internet.", 13, 0xFF64748B, false));
+        TextView compat = text("Compatibilidad", 16, 0xFF152238, true);
+        LinearLayout.LayoutParams compatLp = lp(-1, -2);
+        compatLp.topMargin = dp(18);
+        card.addView(compat, compatLp);
+        card.addView(text("Versión ligera sin WebView ni bibliotecas nativas externas. La APK Java no depende de una arquitectura ARM específica.", 13, 0xFF64748B, false));
     }
 
     private void renderBills() {
@@ -303,7 +381,7 @@ public class MainActivity extends Activity {
             EditText qty = compactInput(false);
             qty.setInputType(InputType.TYPE_CLASS_NUMBER);
             qty.setHint("0");
-            qty.setText(billData.getOrDefault(denomination, ""));
+            qty.setText(getBillValue(denomination));
             qty.setGravity(Gravity.CENTER);
             row.addView(qty, new LinearLayout.LayoutParams(0, dp(44), 1));
             TextView sub = text(currency(0), 14, 0xFF64748B, true);
@@ -331,7 +409,7 @@ public class MainActivity extends Activity {
         EditText transfer = compactInput(false);
         transfer.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         transfer.setHint("0");
-        transfer.setText(billData.getOrDefault(-1L, ""));
+        transfer.setText(getBillValue(-1L));
         LinearLayout.LayoutParams transferInputLp = lp(-1, 48);
         transferInputLp.topMargin = dp(8);
         transferCard.addView(transfer, transferInputLp);
@@ -363,7 +441,7 @@ public class MainActivity extends Activity {
     private void updateBillsTotals(Map<Long, TextView> subtotals, Map<Long, EditText> quantities) {
         long total = 0;
         for (long d : DENOMINATIONS) {
-            String raw = quantities.containsKey(d) ? quantities.get(d).getText().toString() : billData.getOrDefault(d, "");
+            String raw = quantities.containsKey(d) ? quantities.get(d).getText().toString() : getBillValue(d);
             long qty = Math.max(0, parseNumber(raw));
             total += qty * d;
             if (subtotals.containsKey(d)) subtotals.get(d).setText(currency(qty * d));
@@ -462,7 +540,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(2), 0, dp(2), 0);
         b.setBackground(rounded(activeDay.equals(day) ? 0xFF152238 : 0xFFFFFFFF,
                 activeDay.equals(day) ? 0xFF152238 : 0xFFDCE4EF, 8));
-        b.setTextColor(activeDay.equals(day) ? 0xFFFFFFFF : 0xFF64748B);
+        b.setTextColor(activeDay.equals(day) ? 0xFFFFFFFF : themeText(0xFF64748B));
         b.setOnClickListener(v -> { activeDay = day; renderInventory(); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
         p.leftMargin = dp(2);
@@ -808,7 +886,7 @@ public class MainActivity extends Activity {
         EditText e = new EditText(this);
         e.setSingleLine(true);
         e.setTextSize(name ? 15 : 14);
-        e.setTextColor(0xFF152238);
+        e.setTextColor(themeText(0xFF152238));
         e.setPadding(dp(9), dp(7), dp(9), dp(7));
         e.setBackground(rounded(0xFFFFFFFF, 0xFFCBD5E1, 8));
         e.setSelectAllOnFocus(false);
