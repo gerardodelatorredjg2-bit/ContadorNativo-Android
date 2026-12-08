@@ -882,19 +882,28 @@ public class MainActivity extends Activity {
         LinearLayout checkout = card();
         checkout.addView(label("Cobro", 16, textColor(), true));
         EditText customer = input("Nombre del cliente (opcional)", false);
-        EditText cash = input("0", true);
-        EditText transfer = input("0", true);
-        cash.setText(decimalString(saleCartTotal()));
-        transfer.setText("0");
         addGap(checkout, 7);
         fieldLabel(checkout, "Cliente", customer);
-        addGap(checkout, 8);
-        fieldLabel(checkout, "Importe recibido en efectivo", cash);
-        addGap(checkout, 8);
-        fieldLabel(checkout, "Importe recibido por transferencia", transfer);
-        TextView paymentHint = label("Los dos importes deben sumar exactamente " + money(saleCartTotal()) + ".", 10, mutedColor(), false);
+        addGap(checkout, 10);
+        checkout.addView(label("¿Cómo te pagaron?", 11, mutedColor(), true));
+        RadioGroup paymentMethods = new RadioGroup(this);
+        paymentMethods.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton cashMethod = new RadioButton(this);
+        cashMethod.setId(View.generateViewId());
+        cashMethod.setText("Efectivo");
+        cashMethod.setTextColor(textColor());
+        RadioButton transferMethod = new RadioButton(this);
+        transferMethod.setId(View.generateViewId());
+        transferMethod.setText("Transferencia");
+        transferMethod.setTextColor(textColor());
+        paymentMethods.addView(cashMethod);
+        paymentMethods.addView(transferMethod);
+        paymentMethods.check(cashMethod.getId());
+        checkout.addView(paymentMethods);
+        TextView paymentHint = label("Se registrará automáticamente el total de " +
+                money(saleCartTotal()) + " en el método que selecciones. No tienes que escribir importes.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
-        hintLp.topMargin = dp(7);
+        hintLp.topMargin = dp(5);
         checkout.addView(paymentHint, hintLp);
         Button confirm = actionButton("Confirmar y cobrar venta", true, false);
         LinearLayout.LayoutParams confirmLp = lp(-1, 48);
@@ -905,13 +914,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Añade al menos un producto.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            double cashValue = decimal(cash.getText().toString());
-            double transferValue = decimal(transfer.getText().toString());
-            if (Double.isNaN(cashValue) || Double.isNaN(transferValue) ||
-                    cashValue < 0 || transferValue < 0) {
-                Toast.makeText(this, "Revisa los importes recibidos.", Toast.LENGTH_SHORT).show();
-                return;
-            }
+            double saleTotal = saleCartTotal();
+            double cashValue = paymentMethods.getCheckedRadioButtonId() == cashMethod.getId() ? saleTotal : 0d;
+            double transferValue = paymentMethods.getCheckedRadioButtonId() == transferMethod.getId() ? saleTotal : 0d;
             String error = database.recordSale(new ArrayList<>(saleCart), customer.getText().toString(),
                     cashValue, transferValue, "");
             if (!error.isEmpty()) {
