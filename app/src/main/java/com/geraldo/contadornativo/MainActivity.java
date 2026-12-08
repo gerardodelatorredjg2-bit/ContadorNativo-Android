@@ -957,7 +957,7 @@ public class MainActivity extends Activity {
     }
 
     private double parseQuantity(String value) {
-        return Math.max(0d, parseDecimal(value));
+        return parseDecimal(value);
     }
 
     private String decimalString(double value) {
