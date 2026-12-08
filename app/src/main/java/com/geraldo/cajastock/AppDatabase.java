@@ -574,8 +574,9 @@ public final class AppDatabase extends SQLiteOpenHelper {
         StringBuilder b = new StringBuilder();
         b.append("CAJA & STOCK\n");
         b.append("CIERRE DE TURNO #").append(shift.number).append("\n");
-        b.append("Inicio: ").append(shift.startedAt).append("\n");
-        b.append("Cierre: ").append(shift.endedAt).append("\n\n");
+        java.text.SimpleDateFormat dateFormat = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.ROOT);
+        b.append("Inicio: ").append(dateFormat.format(new java.util.Date(shift.startedAt))).append("\n");
+        b.append("Cierre: ").append(dateFormat.format(new java.util.Date(shift.endedAt))).append("\n\n");
         b.append("DINERO CONTADO\n");
         for (long d : DENOMINATIONS) {
             int q = getBillQuantity(shiftId, d);
