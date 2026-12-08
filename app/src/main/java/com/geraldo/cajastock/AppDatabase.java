@@ -880,8 +880,15 @@ public final class AppDatabase extends SQLiteOpenHelper {
                     .append(" | ").append(x.price).append(" | ").append(x.amount)
                     .append(x.counted ? "" : " | SIN CONTEO FÍSICO").append("\n");
         }
-        b.append("\nVentas estimadas por inventario: $").append(shift.inventorySales).append("\n");
-        b.append("El cálculo de vendidos solo se confirma en productos con conteo físico registrado.\n");
+        b.append("\nVENTAS REGISTRADAS\n");
+        b.append("Total: $").append(getShiftSalesTotal(shiftId)).append("\n");
+        b.append("Efectivo recibido: $").append(getShiftCashSales(shiftId)).append("\n");
+        b.append("Transferencias recibidas: $").append(getShiftTransferSales(shiftId)).append("\n\n");
+        b.append("COMPRAS REGISTRADAS\n");
+        b.append("Total comprado: $").append(getShiftPurchaseTotal(shiftId)).append("\n");
+        b.append("Saldo pendiente a proveedores: $").append(getShiftPurchaseBalance(shiftId)).append("\n\n");
+        b.append("Ventas estimadas por inventario (conteo): $").append(shift.inventorySales).append("\n");
+        b.append("El conteo físico permite contrastar las ventas registradas y detectar diferencias.\n");
         return b.toString();
     }
 
@@ -890,6 +897,10 @@ public final class AppDatabase extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.delete("movements", null, null);
+            db.delete("sale_items", null, null);
+            db.delete("sales", null, null);
+            db.delete("purchase_items", null, null);
+            db.delete("purchases", null, null);
             db.delete("bill_counts", null, null);
             db.delete("shift_items", null, null);
             db.delete("shifts", null, null);
