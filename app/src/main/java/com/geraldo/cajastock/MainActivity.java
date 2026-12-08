@@ -594,6 +594,7 @@ public class MainActivity extends Activity {
         EditText unit = input("ud, kg, caja, litro…", false);
         EditText barcode = input("Código de barras (opcional)", false);
         EditText price = input("0", true);
+        EditText costPrice = input("0", true);
         EditText minimum = input("0", true);
         EditText initial = input("0", true);
 
@@ -603,10 +604,12 @@ public class MainActivity extends Activity {
             unit.setText(original.unit);
             barcode.setText(original.barcode);
             price.setText(decimalString(original.price));
+            costPrice.setText(decimalString(original.costPrice));
             minimum.setText(decimalString(original.minStock));
         } else {
             unit.setText("ud");
             price.setText("0");
+            costPrice.setText("0");
             minimum.setText("0");
             initial.setText("0");
         }
@@ -620,6 +623,8 @@ public class MainActivity extends Activity {
         fieldLabel(form, "Código / referencia (opcional)", barcode);
         addGap(form, 9);
         fieldLabel(form, "Precio de venta", price);
+        addGap(form, 9);
+        fieldLabel(form, "Coste de compra (referencia)", costPrice);
         addGap(form, 9);
         fieldLabel(form, "Aviso de stock bajo", minimum);
         if (!editing) {
@@ -641,13 +646,15 @@ public class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 String productName = name.getText().toString().trim();
                 double p = decimal(price.getText().toString());
+                double cp = decimal(costPrice.getText().toString());
                 double min = decimal(minimum.getText().toString());
                 double start = editing ? 0d : decimal(initial.getText().toString());
                 if (productName.isEmpty()) {
                     name.setError("Escribe un nombre");
                     return;
                 }
-                if (Double.isNaN(p) || Double.isNaN(min) || Double.isNaN(start) || p < 0 || min < 0 || start < 0) {
+                if (Double.isNaN(p) || Double.isNaN(cp) || Double.isNaN(min) || Double.isNaN(start) ||
+                        p < 0 || cp < 0 || min < 0 || start < 0) {
                     Toast.makeText(this, "Revisa los campos numéricos.", Toast.LENGTH_SHORT).show();
                     return;
                 }
@@ -657,11 +664,12 @@ public class MainActivity extends Activity {
                     original.unit = unit.getText().toString().trim();
                     original.barcode = barcode.getText().toString().trim();
                     original.price = p;
+                    original.costPrice = cp;
                     original.minStock = min;
                     database.updateProduct(original);
                 } else {
                     database.addProduct(productName, category.getText().toString(), unit.getText().toString(),
-                            barcode.getText().toString(), p, min, start);
+                            barcode.getText().toString(), p, cp, min, start);
                 }
                 dialog.dismiss();
                 render();
