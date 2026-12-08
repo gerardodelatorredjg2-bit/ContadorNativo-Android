@@ -12,12 +12,14 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -40,6 +42,7 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "caja_stock_preferences";
+    private static final String PREF_ONBOARDING_DONE = "onboarding_complete";
     private static final int EXPORT_REQUEST = 811;
     private static final String HOME = "home";
     private static final String INVENTORY = "inventory";
@@ -57,6 +60,8 @@ public class MainActivity extends Activity {
     private LinearLayout navigation;
     private String currentTab = HOME;
     private boolean darkMode = true;
+    private boolean onboardingActive;
+    private int onboardingStep;
     private String pendingExport = "";
     private String pendingExportName = "cierre_turno.txt";
     private TextView activeCashGrand;
@@ -83,9 +88,29 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         database = new AppDatabase(this);
         database.ensureOpenShift();
-        darkMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("dark_mode", true);
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        darkMode = prefs.getBoolean("dark_mode", true);
+        onboardingActive = !prefs.getBoolean(PREF_ONBOARDING_DONE, false);
         buildShell();
         render();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (!onboardingActive && event.isCtrlPressed() && !(getCurrentFocus() instanceof EditText)) {
+            String target = null;
+            if (keyCode == KeyEvent.KEYCODE_1) target = HOME;
+            else if (keyCode == KeyEvent.KEYCODE_2) target = SALES;
+            else if (keyCode == KeyEvent.KEYCODE_3) target = PURCHASES;
+            else if (keyCode == KeyEvent.KEYCODE_4) target = INVENTORY;
+            else if (keyCode == KeyEvent.KEYCODE_5) target = MORE;
+            if (target != null) {
+                currentTab = target;
+                render();
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private int dp(float v) {
@@ -175,9 +200,16 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         scroll.setClipToPadding(false);
+        FrameLayout pageFrame = new FrameLayout(this);
+        pageFrame.setForegroundGravity(Gravity.CENTER_HORIZONTAL);
         page = vertical();
         page.setPadding(0, dp(15), 0, dp(18));
-        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
+        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+        int contentWidth = screenWidthDp >= 820 ? dp(760) : -1;
+        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(
+                contentWidth, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        pageFrame.addView(page, contentLp);
+        scroll.addView(pageFrame, new ScrollView.LayoutParams(-1, -2));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
         scrollLp.topMargin = dp(2);
         root.addView(scroll, scrollLp);
@@ -224,6 +256,12 @@ public class MainActivity extends Activity {
 
     private void render() {
         page.removeAllViews();
+        if (onboardingActive) {
+            renderOnboarding();
+            navigation.setVisibility(View.GONE);
+            return;
+        }
+        navigation.setVisibility(View.VISIBLE);
         if (HOME.equals(currentTab)) renderHome();
         else if (SALES.equals(currentTab)) renderSales();
         else if (PURCHASES.equals(currentTab)) renderPurchases();
@@ -234,6 +272,136 @@ public class MainActivity extends Activity {
         else if (HELP.equals(currentTab)) renderHelp();
         else renderSettings();
         renderNavigation();
+    }
+
+    private void renderOnboarding() {
+        LinearLayout topRow = horizontal();
+        TextView progress = label("GUÍA DE INICIO  ·  " + (onboardingStep + 1) + " DE 7",
+                10, mutedColor(), true);
+        topRow.addView(progress, new LinearLayout.LayoutParams(0, -2, 1));
+        Button skip = actionButton("Saltar", false, true);
+        topRow.addView(skip, lp(-2, 38));
+        skip.setOnClickListener(v -> confirmSkipOnboarding());
+        page.addView(topRow, lp(-1, -2));
+
+        TextView title = label(onboardingStep == 0 ? "¡Bienvenido a Caja & Stock!" : onboardingTitle(onboardingStep),
+                25, textColor(), true);
+        LinearLayout.LayoutParams titleLp = lp(-1, -2);
+        titleLp.topMargin = dp(18);
+        page.addView(title, titleLp);
+
+        TextView subtitle = label(onboardingStep == 0
+                ? "Te mostraremos lo esencial para empezar a controlar tu negocio."
+                : "Paso " + onboardingStep + " de 6 · Puedes avanzar a tu ritmo.",
+                13, mutedColor(), false);
+        LinearLayout.LayoutParams subtitleLp = lp(-1, -2);
+        subtitleLp.topMargin = dp(6);
+        page.addView(subtitle, subtitleLp);
+
+        LinearLayout stepCard = card();
+        TextView icon = label(onboardingIcon(onboardingStep), 34, primaryColor(), true);
+        LinearLayout.LayoutParams iconLp = lp(-1, 48);
+        iconLp.topMargin = dp(6);
+        stepCard.addView(icon, iconLp);
+        icon.setGravity(Gravity.CENTER);
+        TextView detail = label(onboardingBody(onboardingStep), 15, textColor(), false);
+        detail.setLineSpacing(dp(4), 1f);
+        LinearLayout.LayoutParams detailLp = lp(-1, -2);
+        detailLp.topMargin = dp(12);
+        stepCard.addView(detail, detailLp);
+        addCard(stepCard, 16);
+
+        LinearLayout reminder = card();
+        reminder.addView(label("Recuerda", 13, accentTextColor(), true));
+        reminder.addView(label("También puedes consultar Más → Ayuda cuando lo necesites. El tutorial solo se muestra en esta primera configuración.",
+                12, mutedColor(), false));
+        addCard(reminder, 12);
+
+        LinearLayout actions = horizontal();
+        Button back = actionButton("Anterior", false, true);
+        back.setEnabled(onboardingStep > 0);
+        Button next = actionButton(onboardingStep == 6 ? "Empezar" : "Siguiente", true, false);
+        actions.addView(back, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        nextLp.leftMargin = dp(8);
+        actions.addView(next, nextLp);
+        LinearLayout.LayoutParams actionsLp = lp(-1, -2);
+        actionsLp.topMargin = dp(12);
+        page.addView(actions, actionsLp);
+        back.setOnClickListener(v -> {
+            if (onboardingStep > 0) {
+                onboardingStep--;
+                render();
+            }
+        });
+        next.setOnClickListener(v -> {
+            if (onboardingStep < 6) {
+                onboardingStep++;
+                render();
+            } else {
+                finishOnboarding();
+            }
+        });
+    }
+
+    private String onboardingTitle(int step) {
+        switch (step) {
+            case 1: return "1. Registra tus productos";
+            case 2: return "2. Añade tus compras";
+            case 3: return "3. Registra tus ventas";
+            case 4: return "4. Controla la caja";
+            case 5: return "5. Mantén el stock al día";
+            default: return "6. Cierra y revisa tu turno";
+        }
+    }
+
+    private String onboardingIcon(int step) {
+        switch (step) {
+            case 0: return "▣";
+            case 1: return "▤";
+            case 2: return "＋";
+            case 3: return "$";
+            case 4: return "◉";
+            case 5: return "✓";
+            default: return "◷";
+        }
+    }
+
+    private String onboardingBody(int step) {
+        switch (step) {
+            case 0:
+                return "¡Hola! Esta guía te enseñará a usar Caja & Stock. La aplicación guarda los datos en este dispositivo y no necesita una cuenta ni conexión a Internet para trabajar.";
+            case 1:
+                return "En Stock pulsa Añadir producto. Registra nombre, unidad, precio de venta, coste de compra y existencia inicial. Usa una sola ficha por producto: las compras y ventas se conectan a esa ficha.";
+            case 2:
+                return "En Compras busca el producto, indica cuántas unidades recibiste y cuánto costó cada una. Elige si pagaste en efectivo, por transferencia o si quedó pendiente. Al confirmar, el stock aumenta automáticamente.";
+            case 3:
+                return "En Ventas añade los productos y las cantidades. Revisa el total y selecciona Efectivo o Transferencia. No escribas importes de pago: la aplicación registra todo el total en el método elegido y descuenta el stock al confirmar.";
+            case 4:
+                return "En Más → Caja cuenta los billetes y monedas que tienes físicamente. Las transferencias de las ventas registradas se suman solas. Registra por separado pagos a proveedores y gastos como transporte o electricidad.";
+            case 5:
+                return "En Stock puedes registrar mermas cuando algo se rompe o se pierde, entradas adicionales y conteos físicos. No registres como merma algo que ya descontaste mediante una venta.";
+            default:
+                return "Al terminar el turno revisa el efectivo, transferencias, ventas, compras, pagos a proveedores y gastos. Cierra para guardar el informe. Después encontrarás los cierres anteriores en Más → Turnos e informes.";
+        }
+    }
+
+    private void confirmSkipOnboarding() {
+        new AlertDialog.Builder(this)
+                .setTitle("¿Saltar el tutorial?")
+                .setMessage("La guía de bienvenida no volverá a mostrarse automáticamente. Podrás consultar Más → Ayuda cuando quieras. ¿Quieres saltarla?")
+                .setNegativeButton("Seguir tutorial", null)
+                .setPositiveButton("Sí, saltar", (dialog, which) -> finishOnboarding())
+                .show();
+    }
+
+    private void finishOnboarding() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(PREF_ONBOARDING_DONE, true).apply();
+        onboardingActive = false;
+        currentTab = HOME;
+        render();
+        Toast.makeText(this, "¡Bienvenido! Ya puedes empezar a usar Caja & Stock.", Toast.LENGTH_LONG).show();
     }
 
     private void heading(String title, String subtitle) {
@@ -1804,8 +1972,12 @@ public class MainActivity extends Activity {
         addCard(reset, 10);
 
         LinearLayout about = card();
-        about.addView(label("Caja & Stock · 1.2.0", 14, textColor(), true));
+        about.addView(label("Caja & Stock · 1.3.0", 14, textColor(), true));
         about.addView(label("Aplicación Android nativa · Uso sin conexión · Datos locales · Sin WebView", 11, mutedColor(), false));
+        TextView credit = label("Sistema creado por Elieser", 10, mutedColor(), false);
+        LinearLayout.LayoutParams creditLp = lp(-1, -2);
+        creditLp.topMargin = dp(6);
+        about.addView(credit, creditLp);
         addCard(about, 10);
     }
 }
