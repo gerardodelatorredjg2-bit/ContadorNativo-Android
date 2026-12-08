@@ -470,7 +470,9 @@ public class MainActivity extends Activity {
                 "Ventas registradas: " + money(database.getShiftSalesTotal(shift.id)) + "\n" +
                 "Compras registradas: " + money(database.getShiftPurchaseTotal(shift.id)) + "\n" +
                 "Pagos a proveedores: " + money(database.getShiftPurchasePaid(shift.id)) + "\n" +
-                "Gastos del turno: " + money(database.getShiftExpenseTotal(shift.id)) + "\n\n" +
+                "Gastos operativos: " + money(database.getShiftExpenseTotal(shift.id)) + "\n" +
+                "Salidas totales registradas: " + money(database.getShiftPurchasePaid(shift.id) +
+                        database.getShiftExpenseTotal(shift.id)) + "\n\n" +
                 "Productos sin conteo físico: " + pending + "\n\n" +
                 (pending > 0
                         ? "Los productos sin conteo se guardarán con su stock registrado y no se estimarán como vendidos. Puedes volver atrás y contarlos."
@@ -1651,8 +1653,10 @@ public class MainActivity extends Activity {
             commerce.addView(label("Ventas registradas: " + money(database.getShiftSalesTotal(shift.id)), 11, accentTextColor(), true));
             commerce.addView(label("Compras: " + money(database.getShiftPurchaseTotal(shift.id)) +
                     " · Pagado a proveedores: " + money(database.getShiftPurchasePaid(shift.id)), 10, mutedColor(), false));
-            commerce.addView(label("Gastos: " + money(database.getShiftExpenseTotal(shift.id)) +
+            commerce.addView(label("Gastos operativos: " + money(database.getShiftExpenseTotal(shift.id)) +
                     " · Estimación por inventario: " + money(shift.inventorySales), 10, mutedColor(), false));
+            commerce.addView(label("Salidas registradas: " + money(database.getShiftPurchasePaid(shift.id) +
+                    database.getShiftExpenseTotal(shift.id)), 10, dangerColor(), true));
             LinearLayout.LayoutParams commerceLp = lp(-1, -2);
             commerceLp.topMargin = dp(8);
             item.addView(commerce, commerceLp);
@@ -1774,7 +1778,7 @@ public class MainActivity extends Activity {
         addCard(reset, 10);
 
         LinearLayout about = card();
-        about.addView(label("Caja & Stock · 1.1.0", 14, textColor(), true));
+        about.addView(label("Caja & Stock · 1.2.0", 14, textColor(), true));
         about.addView(label("Aplicación Android nativa · Uso sin conexión · Datos locales · Sin WebView", 11, mutedColor(), false));
         addCard(about, 10);
     }
