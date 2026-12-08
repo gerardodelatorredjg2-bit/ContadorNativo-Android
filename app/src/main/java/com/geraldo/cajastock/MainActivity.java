@@ -20,6 +20,8 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1022,9 +1024,9 @@ public class MainActivity extends Activity {
         LinearLayout summary = card();
         summary.addView(label("COMPRAS REGISTRADAS EN ESTE TURNO", 9, mutedColor(), true));
         summary.addView(label(money(database.getShiftPurchaseTotal(shift.id)), 24, primaryColor(), true));
-        summary.addView(label("Pendiente de pago a proveedores: " +
-                money(database.getShiftPurchaseBalance(shift.id)), 11,
-                database.getShiftPurchaseBalance(shift.id) > 0 ? dangerColor() : mutedColor(), true));
+        summary.addView(label("Pendiente total a proveedores: " +
+                money(database.getPendingPurchaseTotal()), 11,
+                database.getPendingPurchaseTotal() > 0 ? dangerColor() : mutedColor(), true));
         addCard(summary, 12);
 
         LinearLayout cart = card();
@@ -1157,6 +1159,68 @@ public class MainActivity extends Activity {
             }
             addCard(history, 12);
         }
+        renderPendingPurchases();
+    }
+
+    private void renderPendingPurchases() {
+        List<AppDatabase.TransactionSummary> pending = database.getPendingPurchases(20);
+        if (pending.isEmpty()) return;
+        LinearLayout card = card();
+        card.addView(label("Saldos pendientes a proveedores", 16, textColor(), true));
+        card.addView(label("Registra un abono cuando pagues una deuda. Esto no modifica el stock.", 10, mutedColor(), false));
+        for (AppDatabase.TransactionSummary purchase : pending) {
+            LinearLayout row = horizontal();
+            LinearLayout info = vertical();
+            info.addView(label("Compra #" + purchase.id +
+                    (purchase.party.isEmpty() ? "" : " · " + purchase.party), 12, textColor(), true));
+            info.addView(label("Total " + money(purchase.total) + " · Pagado " +
+                    money(purchase.cash + purchase.transfer), 10, mutedColor(), false));
+            info.addView(label("Pendiente: " + money(purchase.balance), 11, dangerColor(), true));
+            row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            Button pay = actionButton("Abonar", true, false);
+            row.addView(pay, lp(-2, 38));
+            pay.setOnClickListener(v -> showPurchasePaymentDialog(purchase));
+            LinearLayout.LayoutParams rowLp = lp(-1, -2);
+            rowLp.topMargin = dp(9);
+            card.addView(row, rowLp);
+            View divider = new View(this);
+            divider.setBackgroundColor(borderColor());
+            card.addView(divider, lp(-1, 1));
+        }
+        addCard(card, 12);
+    }
+
+    private void showPurchasePaymentDialog(AppDatabase.TransactionSummary purchase) {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(6), dp(4), 0);
+        form.addView(label("Saldo pendiente: " + money(purchase.balance), 13, dangerColor(), true));
+        addGap(form, 8);
+        EditText cash = input("Abono en efectivo", true);
+        EditText transfer = input("Abono por transferencia", true);
+        cash.setText(decimalString(purchase.balance));
+        transfer.setText("0");
+        fieldLabel(form, "Efectivo", cash);
+        addGap(form, 8);
+        fieldLabel(form, "Transferencia", transfer);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Abonar compra #" + purchase.id)
+                .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Guardar abono", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double c = decimal(cash.getText().toString());
+            double t = decimal(transfer.getText().toString());
+            if (Double.isNaN(c) || Double.isNaN(t) || c < 0 || t < 0 || c + t <= 0) {
+                Toast.makeText(this, "Introduce un abono válido.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String error = database.addPurchasePayment(purchase.id, c, t, "Abono de proveedor");
+            if (!error.isEmpty()) {
+                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            render();
+            Toast.makeText(this, "Abono registrado.", Toast.LENGTH_SHORT).show();
+        }));
+        dialog.show();
     }
 
     private void renderPurchaseCatalog(LinearLayout list, String query) {
