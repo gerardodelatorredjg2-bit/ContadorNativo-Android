@@ -347,7 +347,7 @@ public class MainActivity extends Activity {
         addCard(shiftCard, 15);
 
         double cash = database.getCashTotal(shift.id);
-        double transfers = shift.transferTotal;
+        double transfers = shift.transferTotal + database.getShiftTransferSales(shift.id);
         LinearLayout stats = horizontal();
         addStat(stats, "Efectivo", money(cash));
         addStat(stats, "Transfer.", money(transfers));
@@ -1405,8 +1405,9 @@ public class MainActivity extends Activity {
         LinearLayout recordedRows = vertical();
         recordedRows.addView(label("Efectivo registrado: " + money(database.getShiftCashSales(shift.id)), 12, textColor(), false));
         recordedRows.addView(label("Transferencias registradas: " + money(database.getShiftTransferSales(shift.id)), 12, textColor(), false));
-        recordedRows.addView(label("Pagos a proveedores: " + money(database.getShiftPurchasePaid(shift.id)), 12, mutedColor(), false));
-        recordedRows.addView(label("Gastos del turno: " + money(database.getShiftExpenseTotal(shift.id)), 12, mutedColor(), false));
+        recordedRows.addView(label("Compras de mercancía: " + money(database.getShiftPurchaseTotal(shift.id)), 12, textColor(), false));
+        recordedRows.addView(label("Pagos a proveedores (salida): " + money(database.getShiftPurchasePaid(shift.id)), 12, dangerColor(), true));
+        recordedRows.addView(label("Gastos operativos: " + money(database.getShiftExpenseTotal(shift.id)), 12, mutedColor(), false));
         recorded.addView(recordedRows);
         LinearLayout.LayoutParams recordedLp = lp(-1, -2);
         recordedLp.topMargin = dp(12);
@@ -1474,16 +1475,19 @@ public class MainActivity extends Activity {
         addCard(billCard, 13);
 
         LinearLayout payments = card();
-        payments.addView(label("Conciliación de transferencias", 16, textColor(), true));
+        payments.addView(label("Transferencias", 16, textColor(), true));
         addGap(payments, 6);
-        EditText transfers = input("Total de transferencias", true);
+        payments.addView(label("De ventas (automático): " +
+                money(database.getShiftTransferSales(shift.id)), 13, primaryColor(), true));
+        EditText transfers = input("Otras transferencias", true);
         transfers.setText(decimalString(shift.transferTotal));
-        fieldLabel(payments, "Transferencias declaradas al cierre", transfers);
-        TextView transferHint = label("Compáralas con las transferencias de las ventas registradas para revisar que coincidan.", 10, mutedColor(), false);
+        fieldLabel(payments, "Otras entradas por transferencia (opcional)", transfers);
+        TextView transferHint = label("No vuelvas a escribir aquí las transferencias de Ventas: ya se suman automáticamente. Usa este campo solo para otras entradas que no sean ventas.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
         hintLp.topMargin = dp(5);
         payments.addView(transferHint, hintLp);
-        TextView grand = label("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + shift.transferTotal), 19, primaryColor(), true);
+        TextView grand = label("TOTAL CAJA: " + money(database.getCashTotal(shift.id) +
+                shift.transferTotal + database.getShiftTransferSales(shift.id)), 19, primaryColor(), true);
         LinearLayout.LayoutParams grandLp = lp(-1, -2);
         grandLp.topMargin = dp(12);
         payments.addView(grand, grandLp);
@@ -1492,7 +1496,8 @@ public class MainActivity extends Activity {
             double value = decimal(q);
             if (!Double.isNaN(value) && !Double.isInfinite(value)) {
                 database.setTransferTotal(shift.id, Math.max(0, value));
-                grand.setText("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + Math.max(0, value)));
+                grand.setText("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + Math.max(0, value) +
+                        database.getShiftTransferSales(shift.id)));
                 updateHomeQuickTotals();
             }
         }));
@@ -1503,9 +1508,16 @@ public class MainActivity extends Activity {
 
     private void renderCashExpenses(long shiftId) {
         LinearLayout expenses = card();
-        expenses.addView(label("Gastos del turno", 16, textColor(), true));
-        expenses.addView(label("Registra salidas de dinero para que no se confundan con ventas.", 11, mutedColor(), false));
-        expenses.addView(label(money(database.getShiftExpenseTotal(shiftId)), 22, primaryColor(), true));
+        double supplierPayments = database.getShiftPurchasePaid(shiftId);
+        double operatingExpenses = database.getShiftExpenseTotal(shiftId);
+        expenses.addView(label("Salidas de dinero del turno", 16, textColor(), true));
+        expenses.addView(label(money(supplierPayments + operatingExpenses), 22, dangerColor(), true));
+        expenses.addView(label("Pagos a proveedores por mercancía: " + money(supplierPayments), 12, textColor(), false));
+        expenses.addView(label("Gastos operativos adicionales: " + money(operatingExpenses), 12, mutedColor(), false));
+        TextView explanation = label("Las compras de arroz y otros productos sí cuentan como salida de dinero: aparecen en Pagos a proveedores, separadas de gastos como transporte o electricidad.", 10, mutedColor(), false);
+        LinearLayout.LayoutParams explanationLp = lp(-1, -2);
+        explanationLp.topMargin = dp(5);
+        expenses.addView(explanation, explanationLp);
         LinearLayout totals = horizontal();
         totals.addView(label("Efectivo: " + money(database.getShiftCashExpenses(shiftId)), 10, mutedColor(), false),
                 new LinearLayout.LayoutParams(0, -2, 1));
@@ -1587,6 +1599,7 @@ public class MainActivity extends Activity {
         if (activeCashGrand == null) return;
         AppDatabase.Shift shift = database.getShift(shiftId);
         double transfers = shift == null ? 0d : shift.transferTotal;
+        transfers += database.getShiftTransferSales(shiftId);
         activeCashGrand.setText("TOTAL CAJA: " + money(database.getCashTotal(shiftId) + transfers));
     }
 
