@@ -944,8 +944,9 @@ public class MainActivity extends Activity {
             top.addView(add, lp(-2, 38));
             row.addView(top);
             add.setOnClickListener(v -> showAddSaleItemDialog(product));
-            addCard(list, 6);
-            list.addView(row);
+            LinearLayout.LayoutParams itemLp = lp(-1, -2);
+            itemLp.topMargin = dp(6);
+            list.addView(row, itemLp);
         }
     }
 
@@ -1154,8 +1155,9 @@ public class MainActivity extends Activity {
             top.addView(add, lp(-2, 38));
             row.addView(top);
             add.setOnClickListener(v -> showAddPurchaseItemDialog(product));
-            addCard(list, 6);
-            list.addView(row);
+            LinearLayout.LayoutParams itemLp = lp(-1, -2);
+            itemLp.topMargin = dp(6);
+            list.addView(row, itemLp);
         }
     }
 
