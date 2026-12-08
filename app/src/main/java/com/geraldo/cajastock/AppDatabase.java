@@ -678,6 +678,10 @@ public final class AppDatabase extends SQLiteOpenHelper {
         return getShiftTotal("SELECT COALESCE(SUM(cash_amount+transfer_amount),0) FROM purchase_payments WHERE shift_id=?", shiftId);
     }
 
+    public synchronized double getShiftTransferPurchasePaid(long shiftId) {
+        return getShiftTotal("SELECT COALESCE(SUM(transfer_amount),0) FROM purchase_payments WHERE shift_id=?", shiftId);
+    }
+
     public synchronized double getPendingPurchaseTotal() {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(SUM(balance),0) FROM purchases WHERE balance>0", null)) {
             return c.moveToFirst() ? c.getDouble(0) : 0d;
@@ -988,10 +992,18 @@ public final class AppDatabase extends SQLiteOpenHelper {
             try (Cursor c = db.rawQuery("SELECT transfer_total FROM shifts WHERE id=?", new String[]{String.valueOf(shiftId)})) {
                 if (c.moveToFirst()) transfers = c.getDouble(0);
             }
-            // Las transferencias cobradas en ventas se suman automáticamente a las otras declaradas.
+            // Las ventas por transferencia suman entradas; los pagos por transferencia restan salidas.
             try (Cursor c = db.rawQuery("SELECT COALESCE(SUM(transfer_amount),0) FROM sales WHERE shift_id=?",
                     new String[]{String.valueOf(shiftId)})) {
                 if (c.moveToFirst()) transfers += c.getDouble(0);
+            }
+            try (Cursor c = db.rawQuery("SELECT COALESCE(SUM(transfer_amount),0) FROM purchase_payments WHERE shift_id=?",
+                    new String[]{String.valueOf(shiftId)})) {
+                if (c.moveToFirst()) transfers -= c.getDouble(0);
+            }
+            try (Cursor c = db.rawQuery("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shift_id=? AND payment_method='TRANSFERENCIA'",
+                    new String[]{String.valueOf(shiftId)})) {
+                if (c.moveToFirst()) transfers -= c.getDouble(0);
             }
             ContentValues close = new ContentValues();
             close.put("ended_at", System.currentTimeMillis());
@@ -1027,7 +1039,9 @@ public final class AppDatabase extends SQLiteOpenHelper {
         b.append("Efectivo contado: $").append(shift.cashTotal).append("\n");
         b.append("Transferencias totales: $").append(shift.transferTotal).append("\n");
         b.append("Transferencias recibidas por ventas: $").append(getShiftTransferSales(shiftId)).append("\n");
-        b.append("Total dinero contado: $").append(shift.grandTotal).append("\n\n");
+        b.append("Pagos a proveedores por transferencia: $").append(getShiftTransferPurchasePaid(shiftId)).append("\n");
+        b.append("Gastos operativos por transferencia: $").append(getShiftTransferExpenses(shiftId)).append("\n");
+        b.append("Total dinero neto contado: $").append(shift.grandTotal).append("\n\n");
         b.append("RESUMEN DE INVENTARIO\n");
         b.append("Producto | Inicial | Entradas | Mermas | Final | Vendido | Precio | Importe\n");
         for (ShiftLine x : getShiftLines(shiftId)) {
