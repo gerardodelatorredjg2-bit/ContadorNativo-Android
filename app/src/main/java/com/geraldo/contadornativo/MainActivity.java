@@ -815,17 +815,24 @@ public class MainActivity extends Activity {
 
     private void startExport() {
         exportText = buildExportText();
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TITLE, "resumen_inventario.txt");
         try {
-            startActivityForResult(intent, CREATE_EXPORT);
+            if (android.os.Build.VERSION.SDK_INT >= 19) {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TITLE, "resumen_inventario.txt");
+                startActivityForResult(intent, CREATE_EXPORT);
+            } else {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_SUBJECT, "Resumen final de inventario");
+                share.putExtra(Intent.EXTRA_TEXT, exportText);
+                startActivity(Intent.createChooser(share, "Guardar o compartir resumen"));
+            }
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo abrir el selector de archivos.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No se pudo exportar el resumen.", Toast.LENGTH_LONG).show();
         }
     }
-
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
