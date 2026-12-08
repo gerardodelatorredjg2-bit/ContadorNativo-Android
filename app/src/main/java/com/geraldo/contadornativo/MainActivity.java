@@ -134,6 +134,7 @@ public class MainActivity extends Activity {
         TextView available;
         TextView sold;
         TextView amount;
+        EditText finalOverrideInput;
     }
 
     @Override
@@ -141,7 +142,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         numberFormat.setGroupingUsed(true);
         loadData();
-        darkMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("dark_mode", false);
+        darkMode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("dark_mode", true);
         buildShell();
         renderCurrent();
     }
@@ -599,11 +600,13 @@ public class MainActivity extends Activity {
             addFieldPair(fields, initialBlock,
                     field("Entradas", day.entries, true, value -> { day.entries = value; refreshProductNumbers(product, computed); }));
         }
+        LinearLayout finalField = field("Exist. final (opcional)", day.finalOverride, false,
+                "day1".equals(activeDay) ? formatNumber(day1Final(product)) : formatNumber(day2Final(product)),
+                value -> { day.finalOverride = value; refreshProductNumbers(product, computed); });
+        computed.finalOverrideInput = getFieldInput(finalField);
         addFieldPair(fields,
                 field("Roturas", day.breaks, false, value -> { day.breaks = value; refreshProductNumbers(product, computed); }),
-                field("Exist. final (opcional)", day.finalOverride, false,
-                        "day1".equals(activeDay) ? formatNumber(day1Final(product)) : formatNumber(day2Final(product)),
-                        value -> { day.finalOverride = value; refreshProductNumbers(product, computed); }));
+                finalField);
         addFieldPair(fields,
                 field("Precio", priceFor(product, activeDay) == 0 && day.price.isEmpty() ? "" : String.valueOf(priceFor(product, activeDay)), false, value -> { day.price = value; refreshProductNumbers(product, computed); }),
                 infoField("El vendido se calcula automáticamente"));
@@ -675,6 +678,14 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    private EditText getFieldInput(LinearLayout field) {
+        for (int i = 0; i < field.getChildCount(); i++) {
+            View child = field.getChildAt(i);
+            if (child instanceof EditText) return (EditText) child;
+        }
+        return null;
+    }
+
     private LinearLayout infoField(String label) {
         LinearLayout box = vertical();
         box.addView(text("CÁLCULO", 11, 0xFF64748B, true));
@@ -701,9 +712,22 @@ public class MainActivity extends Activity {
 
     private void refreshProductNumbers(Product p, ProductViews views) {
         if (views == null || views.available == null) return;
-        int available = "day1".equals(activeDay) ? day1Available(p)
-                : Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
-        int sold = soldFor(p, activeDay);
+        DayData active = "day1".equals(activeDay) ? p.d1 : p.d2;
+        double available = "day1".equals(activeDay) ? day1Available(p)
+                : Math.max(0d, day2Initial(p) + sumPlus(p.d2.entries) - parseQuantity(p.d2.breaks));
+        // Igual que en el HTML: la existencia final se limita a 0..disponible.
+        if (!active.finalOverride.isEmpty()) {
+            double bounded = Math.min(available, Math.max(0d, parseQuantity(active.finalOverride)));
+            String normalized = decimalString(bounded);
+            if (!normalized.equals(active.finalOverride)) {
+                active.finalOverride = normalized;
+                if (views.finalOverrideInput != null
+                        && !normalized.equals(views.finalOverrideInput.getText().toString())) {
+                    views.finalOverrideInput.setText(normalized);
+                }
+            }
+        }
+        double sold = soldFor(p, activeDay);
         double price = priceFor(p, activeDay);
         views.available.setText(formatNumber(available));
         views.sold.setText(formatNumber(sold));
@@ -716,17 +740,17 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams noteLp = lp(-1, -2);
         noteLp.topMargin = dp(10);
         content.addView(note, noteLp);
-        long total = 0;
+        double total = 0d;
         for (Product p : inventory) {
-            int available1 = day1Available(p);
-            int sold1 = soldFor(p, "day1");
-            int final1 = day1Final(p);
-            int entries2 = sumPlus(p.d2.entries);
-            int available2 = p.saleDay ? 0 : Math.max(0, final1 + entries2 - parseNumber(p.d2.breaks));
-            int sold2 = soldFor(p, "day2");
-            int final2 = day2Final(p);
-            int cumulativeAvailable = p.saleDay ? 0 : Math.max(0, available1 + entries2 - parseNumber(p.d2.breaks));
-            int cumulativeSold = sold1 + sold2;
+            double available1 = day1Available(p);
+            double sold1 = soldFor(p, "day1");
+            double final1 = day1Final(p);
+            double entries2 = sumPlus(p.d2.entries);
+            double available2 = p.saleDay ? 0d : Math.max(0d, final1 + entries2 - parseQuantity(p.d2.breaks));
+            double sold2 = soldFor(p, "day2");
+            double final2 = day2Final(p);
+            double cumulativeAvailable = p.saleDay ? 0d : Math.max(0d, available1 + entries2 - parseQuantity(p.d2.breaks));
+            double cumulativeSold = sold1 + sold2;
             double amount = sold1 * priceFor(p, "day1") + sold2 * priceFor(p, "day2");
             total += amount;
 
@@ -740,7 +764,7 @@ public class MainActivity extends Activity {
             if (p.saleDay) {
                 addSummaryLine(card, "Producto marcado como Venta Día");
             } else {
-                addSummaryLine(card, "Inicial Día 1: " + formatNumber(parseNumber(p.d1.initial)) + " · Entradas Día 1: " + formatNumber(sumPlus(p.d1.entries)));
+                addSummaryLine(card, "Inicial Día 1: " + formatNumber(parseQuantity(p.d1.initial)) + " · Entradas Día 1: " + formatNumber(sumPlus(p.d1.entries)));
                 addSummaryLine(card, "Disponible Día 1: " + formatNumber(available1) + " · Vendido Día 1: " + formatNumber(sold1));
                 addSummaryLine(card, "Final Día 1 / Inicial Día 2: " + formatNumber(final1));
                 addSummaryLine(card, "Entradas Día 2: " + formatNumber(entries2) + " · Disponible Día 2: " + formatNumber(available2));
@@ -862,14 +886,14 @@ public class MainActivity extends Activity {
             b.append(String.format(Locale.ROOT, "%-23s%13s%13s%13s%14s%n", "PRODUCTO", "DISPONIBLE", "VENDIDOS", "FINAL", "IMPORTE"));
             double dayTotal = 0;
             for (Product p : inventory) {
-                int sold = soldFor(p, day);
+                double sold = soldFor(p, day);
                 double price = priceFor(p, day);
                 double amount = sold * price;
                 dayTotal += amount;
                 if (sold != 0 || amount != 0 || !p.hidden) {
-                    int available = "day1".equals(day) ? day1Available(p)
-                            : Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
-                    int fin = "day1".equals(day) ? day1Final(p) : day2Final(p);
+                    double available = "day1".equals(day) ? day1Available(p)
+                            : Math.max(0d, day2Initial(p) + sumPlus(p.d2.entries) - parseQuantity(p.d2.breaks));
+                    double fin = "day1".equals(day) ? day1Final(p) : day2Final(p);
                     b.append(String.format(Locale.ROOT, "%-23s%13s%13s%13s%14s%n",
                             clip(p.name, 22), "Disp.: " + formatNumber(available), "Vend.: " + formatNumber(sold),
                             "Final: " + formatNumber(fin), currency(amount)));
@@ -932,41 +956,50 @@ public class MainActivity extends Activity {
         catch (Exception e) { return 0; }
     }
 
-    private int sumPlus(String value) {
-        if (value == null || value.trim().isEmpty()) return 0;
-        int sum = 0;
-        for (String part : value.split("\\+")) sum += parseNumber(part.trim());
+    private double parseQuantity(String value) {
+        return Math.max(0d, parseDecimal(value));
+    }
+
+    private String decimalString(double value) {
+        if (Math.abs(value - Math.rint(value)) < 0.0000001d) return Long.toString(Math.round(value));
+        return Double.toString(value);
+    }
+
+    private double sumPlus(String value) {
+        if (value == null || value.trim().isEmpty()) return 0d;
+        double sum = 0d;
+        for (String part : value.split("\\+")) sum += parseQuantity(part.trim());
         return sum;
     }
 
-    private int day1Available(Product p) {
-        if (p.saleDay) return 0;
-        return Math.max(0, parseNumber(p.d1.initial) + sumPlus(p.d1.entries) - parseNumber(p.d1.breaks));
+    private double day1Available(Product p) {
+        if (p.saleDay) return 0d;
+        return Math.max(0d, parseQuantity(p.d1.initial) + sumPlus(p.d1.entries) - parseQuantity(p.d1.breaks));
     }
 
-    private int day1Final(Product p) {
-        if (p.saleDay) return 0;
-        int available = day1Available(p);
-        if (!p.d1.finalOverride.isEmpty()) return Math.min(available, Math.max(0, parseNumber(p.d1.finalOverride)));
-        return Math.max(0, available - parseNumber(p.d1.sold));
+    private double day1Final(Product p) {
+        if (p.saleDay) return 0d;
+        double available = day1Available(p);
+        if (!p.d1.finalOverride.isEmpty()) return Math.min(available, Math.max(0d, parseQuantity(p.d1.finalOverride)));
+        return Math.max(0d, available - parseQuantity(p.d1.sold));
     }
 
-    private int day2Initial(Product p) { return p.saleDay ? 0 : day1Final(p); }
+    private double day2Initial(Product p) { return p.saleDay ? 0d : day1Final(p); }
 
-    private int day2Final(Product p) {
-        if (p.saleDay) return 0;
-        int available = Math.max(0, day2Initial(p) + sumPlus(p.d2.entries) - parseNumber(p.d2.breaks));
-        if (!p.d2.finalOverride.isEmpty()) return Math.min(available, Math.max(0, parseNumber(p.d2.finalOverride)));
-        return Math.max(0, available - parseNumber(p.d2.sold));
+    private double day2Final(Product p) {
+        if (p.saleDay) return 0d;
+        double available = Math.max(0d, day2Initial(p) + sumPlus(p.d2.entries) - parseQuantity(p.d2.breaks));
+        if (!p.d2.finalOverride.isEmpty()) return Math.min(available, Math.max(0d, parseQuantity(p.d2.finalOverride)));
+        return Math.max(0d, available - parseQuantity(p.d2.sold));
     }
 
-    private int soldFor(Product p, String day) {
-        if (p.saleDay) return 0;
+    private double soldFor(Product p, String day) {
+        if (p.saleDay) return 0d;
         DayData d = "day1".equals(day) ? p.d1 : p.d2;
-        int available = "day1".equals(day) ? day1Available(p)
-                : Math.max(0, day2Initial(p) + sumPlus(d.entries) - parseNumber(d.breaks));
-        if (!d.finalOverride.isEmpty()) return Math.max(0, available - Math.min(available, Math.max(0, parseNumber(d.finalOverride))));
-        return Math.max(0, parseNumber(d.sold));
+        double available = "day1".equals(day) ? day1Available(p)
+                : Math.max(0d, day2Initial(p) + sumPlus(d.entries) - parseQuantity(d.breaks));
+        if (!d.finalOverride.isEmpty()) return Math.max(0d, available - Math.min(available, Math.max(0d, parseQuantity(d.finalOverride))));
+        return Math.max(0d, parseQuantity(d.sold));
     }
 
     private double priceFor(Product p, String day) {
@@ -981,7 +1014,7 @@ public class MainActivity extends Activity {
         catch (Exception e) { return 0d; }
     }
 
-    private String formatNumber(int value) { return numberFormat.format(value); }
+    private String formatNumber(double value) { return numberFormat.format(value); }
     private String currency(long value) { return "$" + numberFormat.format(value); }
     private String currency(double value) { return "$" + numberFormat.format(value); }
 
