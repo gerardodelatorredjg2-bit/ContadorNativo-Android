@@ -28,6 +28,7 @@ import java.io.OutputStream;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -40,9 +41,12 @@ public class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 811;
     private static final String HOME = "home";
     private static final String INVENTORY = "inventory";
+    private static final String SALES = "sales";
+    private static final String PURCHASES = "purchases";
     private static final String CASH = "cash";
     private static final String HISTORY = "history";
     private static final String SETTINGS = "settings";
+    private static final String MORE = "more";
 
     private AppDatabase database;
     private LinearLayout root;
@@ -53,6 +57,8 @@ public class MainActivity extends Activity {
     private String pendingExport = "";
     private String pendingExportName = "cierre_turno.txt";
     private TextView activeCashGrand;
+    private final List<AppDatabase.SaleLineInput> saleCart = new ArrayList<>();
+    private final List<AppDatabase.PurchaseLineInput> purchaseCart = new ArrayList<>();
 
     private interface TextAction { void accept(String value); }
 
@@ -186,17 +192,18 @@ public class MainActivity extends Activity {
         if (navigation == null) return;
         navigation.removeAllViews();
         addNavItem("⌂", "Inicio", HOME);
+        addNavItem("$", "Ventas", SALES);
+        addNavItem("＋", "Compras", PURCHASES);
         addNavItem("▤", "Stock", INVENTORY);
-        addNavItem("$", "Caja", CASH);
-        addNavItem("◷", "Turnos", HISTORY);
-        addNavItem("⚙", "Ajustes", SETTINGS);
+        addNavItem("•••", "Más", MORE);
     }
 
     private void addNavItem(String icon, String title, String key) {
         LinearLayout item = vertical();
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(2), dp(3), dp(2), dp(2));
-        boolean active = currentTab.equals(key);
+        boolean active = currentTab.equals(key) ||
+                (MORE.equals(key) && (CASH.equals(currentTab) || HISTORY.equals(currentTab) || SETTINGS.equals(currentTab)));
         item.setBackground(shape(active ? surfaceAltColor() : surfaceColor(), 0, 13));
         TextView i = label(icon, 19, active ? primaryColor() : mutedColor(), true);
         i.setGravity(Gravity.CENTER);
@@ -214,9 +221,12 @@ public class MainActivity extends Activity {
     private void render() {
         page.removeAllViews();
         if (HOME.equals(currentTab)) renderHome();
+        else if (SALES.equals(currentTab)) renderSales();
+        else if (PURCHASES.equals(currentTab)) renderPurchases();
         else if (INVENTORY.equals(currentTab)) renderInventory();
         else if (CASH.equals(currentTab)) renderCash();
         else if (HISTORY.equals(currentTab)) renderHistory();
+        else if (MORE.equals(currentTab)) renderMore();
         else renderSettings();
         renderNavigation();
     }
