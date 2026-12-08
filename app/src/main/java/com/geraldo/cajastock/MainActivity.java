@@ -554,10 +554,15 @@ public class MainActivity extends Activity {
                     product.minStock > 0 && product.stock <= product.minStock ? dangerColor() : primaryColor(), true));
             values.addView(stockBox, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout priceBox = vertical();
-            priceBox.setGravity(Gravity.RIGHT);
-            priceBox.addView(label("PRECIO", 9, mutedColor(), true));
-            priceBox.addView(label(money(product.price), 16, textColor(), true));
+            priceBox.setGravity(Gravity.CENTER);
+            priceBox.addView(label("VENTA", 9, mutedColor(), true));
+            priceBox.addView(label(money(product.price), 14, textColor(), true));
             values.addView(priceBox, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout costBox = vertical();
+            costBox.setGravity(Gravity.RIGHT);
+            costBox.addView(label("COMPRA", 9, mutedColor(), true));
+            costBox.addView(label(money(product.costPrice), 14, textColor(), true));
+            values.addView(costBox, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams valuesLp = lp(-1, -2);
             valuesLp.topMargin = dp(11);
             item.addView(values, valuesLp);
