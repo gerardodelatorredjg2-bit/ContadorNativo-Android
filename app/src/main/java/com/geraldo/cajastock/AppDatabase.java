@@ -14,7 +14,7 @@ import java.util.List;
  */
 public final class AppDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "caja_stock_local.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final long[] DENOMINATIONS = {20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5};
 
@@ -25,6 +25,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
         public String unit = "ud";
         public String barcode = "";
         public double price;
+        public double costPrice;
         public double minStock;
         public double stock;
     }
@@ -56,6 +57,38 @@ public final class AppDatabase extends SQLiteOpenHelper {
         public double amount;
     }
 
+    public static final class SaleLineInput {
+        public long productId;
+        public double quantity;
+        public double unitPrice;
+        public SaleLineInput(long productId, double quantity, double unitPrice) {
+            this.productId = productId;
+            this.quantity = quantity;
+            this.unitPrice = unitPrice;
+        }
+    }
+
+    public static final class PurchaseLineInput {
+        public long productId;
+        public double quantity;
+        public double unitCost;
+        public PurchaseLineInput(long productId, double quantity, double unitCost) {
+            this.productId = productId;
+            this.quantity = quantity;
+            this.unitCost = unitCost;
+        }
+    }
+
+    public static final class TransactionSummary {
+        public long id;
+        public long createdAt;
+        public String party = "";
+        public double total;
+        public double cash;
+        public double transfer;
+        public double balance;
+    }
+
     public static final class Movement {
         public String productName = "";
         public String type = "";
@@ -82,6 +115,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
                 "price REAL NOT NULL DEFAULT 0," +
                 "min_stock REAL NOT NULL DEFAULT 0," +
                 "stock REAL NOT NULL DEFAULT 0," +
+                "cost_price REAL NOT NULL DEFAULT 0," +
                 "active INTEGER NOT NULL DEFAULT 1," +
                 "created_at INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE shifts (" +
@@ -127,11 +161,58 @@ public final class AppDatabase extends SQLiteOpenHelper {
                 "after_qty REAL NOT NULL," +
                 "note TEXT NOT NULL DEFAULT ''," +
                 "created_at INTEGER NOT NULL)");
+        createBusinessTables(db);
+    }
+
+    private void createBusinessTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS sales (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "shift_id INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL," +
+                "customer TEXT NOT NULL DEFAULT ''," +
+                "total REAL NOT NULL," +
+                "cash_amount REAL NOT NULL DEFAULT 0," +
+                "transfer_amount REAL NOT NULL DEFAULT 0," +
+                "note TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE TABLE IF NOT EXISTS sale_items (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "sale_id INTEGER NOT NULL," +
+                "product_id INTEGER NOT NULL," +
+                "product_name TEXT NOT NULL," +
+                "unit TEXT NOT NULL," +
+                "quantity REAL NOT NULL," +
+                "unit_price REAL NOT NULL," +
+                "unit_cost REAL NOT NULL DEFAULT 0," +
+                "line_total REAL NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS purchases (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "shift_id INTEGER NOT NULL," +
+                "created_at INTEGER NOT NULL," +
+                "supplier TEXT NOT NULL DEFAULT ''," +
+                "total REAL NOT NULL," +
+                "cash_paid REAL NOT NULL DEFAULT 0," +
+                "transfer_paid REAL NOT NULL DEFAULT 0," +
+                "balance REAL NOT NULL DEFAULT 0," +
+                "note TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE TABLE IF NOT EXISTS purchase_items (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "purchase_id INTEGER NOT NULL," +
+                "product_id INTEGER NOT NULL," +
+                "product_name TEXT NOT NULL," +
+                "unit TEXT NOT NULL," +
+                "quantity REAL NOT NULL," +
+                "unit_cost REAL NOT NULL," +
+                "line_total REAL NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sales_shift ON sales(shift_id, created_at)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_purchases_shift ON purchases(shift_id, created_at)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // La aplicación se publica con un identificador nuevo; las migraciones futuras se añaden aquí.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0");
+            createBusinessTables(db);
+        }
     }
 
     public synchronized long ensureOpenShift() {
