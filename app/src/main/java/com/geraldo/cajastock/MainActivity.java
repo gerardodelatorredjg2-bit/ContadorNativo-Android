@@ -1002,19 +1002,15 @@ public class MainActivity extends Activity {
                 return;
             }
             double existing = 0d;
-            AppDatabase.SaleLineInput existingLine = null;
             for (AppDatabase.SaleLineInput line : saleCart) {
-                if (line.productId == product.id) { existing += line.quantity; existingLine = line; }
+                if (line.productId == product.id) existing += line.quantity;
             }
             if (existing + amount > product.stock + 0.0000001d) {
                 Toast.makeText(this, "No hay suficiente stock para esa cantidad.", Toast.LENGTH_LONG).show();
                 return;
             }
-            if (existingLine == null) saleCart.add(new AppDatabase.SaleLineInput(product.id, amount, unitPrice));
-            else {
-                existingLine.quantity += amount;
-                existingLine.unitPrice = unitPrice;
-            }
+            // Mantener las líneas separadas conserva precios distintos dentro de una misma venta.
+            saleCart.add(new AppDatabase.SaleLineInput(product.id, amount, unitPrice));
             dialog.dismiss();
             render();
         }));
@@ -1274,15 +1270,8 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Introduce una cantidad y un coste válidos.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            AppDatabase.PurchaseLineInput found = null;
-            for (AppDatabase.PurchaseLineInput line : purchaseCart) {
-                if (line.productId == product.id) { found = line; break; }
-            }
-            if (found == null) purchaseCart.add(new AppDatabase.PurchaseLineInput(product.id, amount, unitCost));
-            else {
-                found.quantity += amount;
-                found.unitCost = unitCost;
-            }
+            // Mantener líneas separadas conserva costes distintos del mismo producto en una factura.
+            purchaseCart.add(new AppDatabase.PurchaseLineInput(product.id, amount, unitCost));
             dialog.dismiss();
             render();
         }));
