@@ -397,7 +397,7 @@ public class MainActivity extends Activity {
         addMetric(businessMetrics, money(database.getShiftSalesTotal(shift.id)), "Ventas");
         addMetric(businessMetrics, money(database.getShiftPurchaseTotal(shift.id)), "Compras");
         addMetric(businessMetrics, money(database.getPendingPurchaseTotal()), "Pendiente");
-        LinearLayout businessLp = lp(-1, -2);
+        LinearLayout.LayoutParams businessLp = lp(-1, -2);
         businessLp.topMargin = dp(10);
         business.addView(businessMetrics, businessLp);
         addCard(business, 12);
