@@ -300,7 +300,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
         String q = search == null ? "" : search.trim();
         String pattern = "%" + q + "%";
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,category,unit,barcode,price,min_stock,stock FROM products " +
+                "SELECT id,name,category,unit,barcode,price,cost_price,min_stock,stock FROM products " +
                         "WHERE active=1 AND (?='' OR name LIKE ? OR category LIKE ? OR barcode LIKE ?) " +
                         "ORDER BY name COLLATE NOCASE",
                 new String[]{q, pattern, pattern, pattern})) {
@@ -312,8 +312,9 @@ public final class AppDatabase extends SQLiteOpenHelper {
                 p.unit = c.getString(3);
                 p.barcode = c.getString(4);
                 p.price = c.getDouble(5);
-                p.minStock = c.getDouble(6);
-                p.stock = c.getDouble(7);
+                p.costPrice = c.getDouble(6);
+                p.minStock = c.getDouble(7);
+                p.stock = c.getDouble(8);
                 list.add(p);
             }
         }
@@ -322,7 +323,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
 
     public synchronized Product getProduct(long id) {
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,category,unit,barcode,price,min_stock,stock FROM products WHERE id=? AND active=1",
+                "SELECT id,name,category,unit,barcode,price,cost_price,min_stock,stock FROM products WHERE id=? AND active=1",
                 new String[]{String.valueOf(id)})) {
             if (!c.moveToFirst()) return null;
             Product p = new Product();
@@ -332,14 +333,15 @@ public final class AppDatabase extends SQLiteOpenHelper {
             p.unit = c.getString(3);
             p.barcode = c.getString(4);
             p.price = c.getDouble(5);
-            p.minStock = c.getDouble(6);
-            p.stock = c.getDouble(7);
+            p.costPrice = c.getDouble(6);
+            p.minStock = c.getDouble(7);
+            p.stock = c.getDouble(8);
             return p;
         }
     }
 
     public synchronized long addProduct(String name, String category, String unit, String barcode,
-                                        double price, double minStock, double initialStock) {
+                                        double price, double costPrice, double minStock, double initialStock) {
         long shiftId = ensureOpenShift();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -350,6 +352,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
             values.put("unit", clean(unit).isEmpty() ? "ud" : clean(unit));
             values.put("barcode", clean(barcode));
             values.put("price", Math.max(0, price));
+            values.put("cost_price", Math.max(0, costPrice));
             values.put("min_stock", Math.max(0, minStock));
             values.put("stock", Math.max(0, initialStock));
             values.put("created_at", System.currentTimeMillis());
@@ -385,6 +388,7 @@ public final class AppDatabase extends SQLiteOpenHelper {
             v.put("unit", clean(p.unit).isEmpty() ? "ud" : clean(p.unit));
             v.put("barcode", clean(p.barcode));
             v.put("price", Math.max(0, p.price));
+            v.put("cost_price", Math.max(0, p.costPrice));
             v.put("min_stock", Math.max(0, p.minStock));
             db.update("products", v, "id=?", new String[]{String.valueOf(p.id)});
 
