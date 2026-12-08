@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff202938);return t;}
     private EditText input(String hint,String key){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setHint(hint);e.setInputType(2);e.setText(prefs.getString(key,""));e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){} public void onTextChanged(CharSequence s,int st,int before,int count){prefs.edit().putString(key,s.toString()).apply();updateTotal();} public void afterTextChanged(Editable x){}});return e;}
     private void build(){
-        ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(18),dp(18),dp(18),dp(28));root.setBackgroundColor(0xfff3f5f8);sc.addView(root);setContentView(sc);
+        ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(18),dp(18),dp(28));root.setBackgroundColor(0xfff3f5f8);sc.addView(root);setContentView(sc);
         TextView title=label("CONTADOR Y CUADRE",24);title.setTypeface(null,Typeface.BOLD);root.addView(title);
         TextView sub=label("Control de billetes, inventario y traspasos",14);sub.setPadding(0,dp(4),0,dp(18));root.addView(sub);
         section("CONTADOR DE BILLETES");
@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     }
     private void section(String s){TextView t=label(s,17);t.setTypeface(null,Typeface.BOLD);t.setPadding(0,dp(18),0,dp(8));root.addView(t);}
     private void addProduct(String name,int idx){
-        LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(12),dp(8),dp(12),dp(10));box.setBackgroundColor(0xffffffff);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(12),dp(8),dp(12),dp(10));box.setBackgroundColor(0xffffffff);
         TextView title=label(name,16);title.setTypeface(null,Typeface.BOLD);box.addView(title);
         EditText[] row=new EditText[4];String[] names={"Existencia día 1","Vendidos día 1","Existencia día 2","Vendidos día 2"};
         for(int j=0;j<4;j++){row[j]=input(names[j], "p"+idx+"_"+j);box.addView(row[j]);}
