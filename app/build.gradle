@@ -3,10 +3,10 @@ android {
     namespace 'com.geraldo.cajastock'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.geraldo.cajastock'
+        applicationId 'com.geraldo.cajastock12'
         minSdk 21
         targetSdk 35
-        versionCode 3
+        versionCode 1
         versionName '1.2.0'
     }
     compileOptions {
