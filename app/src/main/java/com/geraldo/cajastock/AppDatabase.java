@@ -1,4 +1,4 @@
-package com.geraldo.cajastock;
+package com.elieser.cajastock;
 
 import android.content.ContentValues;
 import android.content.Context;
