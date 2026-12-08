@@ -396,7 +396,7 @@ public class MainActivity extends Activity {
         LinearLayout businessMetrics = horizontal();
         addMetric(businessMetrics, money(database.getShiftSalesTotal(shift.id)), "Ventas");
         addMetric(businessMetrics, money(database.getShiftPurchaseTotal(shift.id)), "Compras");
-        addMetric(businessMetrics, money(database.getShiftPurchaseBalance(shift.id)), "Pendiente");
+        addMetric(businessMetrics, money(database.getPendingPurchaseTotal()), "Pendiente");
         LinearLayout businessLp = lp(-1, -2);
         businessLp.topMargin = dp(10);
         business.addView(businessMetrics, businessLp);
@@ -1329,8 +1329,8 @@ public class MainActivity extends Activity {
         LinearLayout recordedRows = vertical();
         recordedRows.addView(label("Efectivo registrado: " + money(database.getShiftCashSales(shift.id)), 12, textColor(), false));
         recordedRows.addView(label("Transferencias registradas: " + money(database.getShiftTransferSales(shift.id)), 12, textColor(), false));
-        recordedRows.addView(label("Compras pagadas: " + money(database.getShiftPurchaseTotal(shift.id) -
-                database.getShiftPurchaseBalance(shift.id)), 12, mutedColor(), false));
+        recordedRows.addView(label("Pagos a proveedores: " + money(database.getShiftPurchasePaid(shift.id)), 12, mutedColor(), false));
+        recordedRows.addView(label("Gastos del turno: " + money(database.getShiftExpenseTotal(shift.id)), 12, mutedColor(), false));
         recorded.addView(recordedRows);
         LinearLayout.LayoutParams recordedLp = lp(-1, -2);
         recordedLp.topMargin = dp(12);
@@ -1421,7 +1421,90 @@ public class MainActivity extends Activity {
             }
         }));
         addCard(payments, 12);
+        renderCashExpenses(shift.id);
         updateCashGrand(shift.id);
+    }
+
+    private void renderCashExpenses(long shiftId) {
+        LinearLayout expenses = card();
+        expenses.addView(label("Gastos del turno", 16, textColor(), true));
+        expenses.addView(label("Registra salidas de dinero para que no se confundan con ventas.", 11, mutedColor(), false));
+        expenses.addView(label(money(database.getShiftExpenseTotal(shiftId)), 22, primaryColor(), true));
+        LinearLayout totals = horizontal();
+        totals.addView(label("Efectivo: " + money(database.getShiftCashExpenses(shiftId)), 10, mutedColor(), false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        totals.addView(label("Transferencia: " + money(database.getShiftTransferExpenses(shiftId)), 10, mutedColor(), false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams totalsLp = lp(-1, -2);
+        totalsLp.topMargin = dp(5);
+        expenses.addView(totals, totalsLp);
+        Button add = actionButton("＋ Registrar gasto", false, false);
+        LinearLayout.LayoutParams addLp = lp(-1, 44);
+        addLp.topMargin = dp(10);
+        expenses.addView(add, addLp);
+        add.setOnClickListener(v -> showExpenseDialog());
+        List<AppDatabase.Movement> recent = database.getRecentExpenses(shiftId, 5);
+        for (AppDatabase.Movement item : recent) {
+            LinearLayout row = horizontal();
+            LinearLayout info = vertical();
+            info.addView(label(item.productName, 12, textColor(), true));
+            info.addView(label(item.type + " · " + dateTime(item.createdAt), 10, mutedColor(), false));
+            row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(label(money(item.quantity), 12, dangerColor(), true));
+            LinearLayout.LayoutParams rowLp = lp(-1, -2);
+            rowLp.topMargin = dp(8);
+            expenses.addView(row, rowLp);
+        }
+        addCard(expenses, 12);
+    }
+
+    private void showExpenseDialog() {
+        LinearLayout form = vertical();
+        form.setPadding(dp(4), dp(6), dp(4), 0);
+        EditText description = input("Ej. Transporte, electricidad, limpieza", false);
+        EditText category = input("Categoría (opcional)", false);
+        EditText amount = input("Importe", true);
+        fieldLabel(form, "Concepto del gasto *", description);
+        addGap(form, 8);
+        fieldLabel(form, "Categoría", category);
+        addGap(form, 8);
+        fieldLabel(form, "Importe", amount);
+        addGap(form, 10);
+        form.addView(label("Forma de pago", 11, mutedColor(), true));
+        RadioGroup methods = new RadioGroup(this);
+        methods.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton cash = new RadioButton(this);
+        cash.setId(1);
+        cash.setText("Efectivo");
+        cash.setTextColor(textColor());
+        RadioButton transfer = new RadioButton(this);
+        transfer.setId(2);
+        transfer.setText("Transferencia");
+        transfer.setTextColor(textColor());
+        methods.addView(cash);
+        methods.addView(transfer);
+        methods.check(1);
+        form.addView(methods);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Registrar gasto")
+                .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Guardar gasto", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            double value = decimal(amount.getText().toString());
+            if (Double.isNaN(value) || value <= 0 || Double.isInfinite(value)) {
+                amount.setError("Introduce un importe mayor que cero.");
+                return;
+            }
+            String method = methods.getCheckedRadioButtonId() == 2 ? "TRANSFERENCIA" : "EFECTIVO";
+            String error = database.recordExpense(description.getText().toString(),
+                    category.getText().toString(), value, method, "");
+            if (!error.isEmpty()) {
+                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            render();
+            Toast.makeText(this, "Gasto guardado.", Toast.LENGTH_SHORT).show();
+        }));
+        dialog.show();
     }
 
     private void updateCashGrand(long shiftId) {
