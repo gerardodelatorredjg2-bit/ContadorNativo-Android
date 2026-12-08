@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path android:fillColor="#FFFFFF" android:pathData="M0,0h512v512h-512z"/>
+    <!-- Receipt printer display housing -->
+    <path android:fillColor="#777990" android:strokeColor="#050505" android:strokeWidth="9" android:strokeLineJoin="round"
+        android:pathData="M78,124 Q78,119 88,119 H430 Q439,119 439,129 V226 H78 Z"/>
+    <!-- Screen support and customer display -->
+    <path android:fillColor="#050505" android:pathData="M357,91h11v38h-11z"/>
+    <path android:fillColor="#8AB9F4" android:strokeColor="#050505" android:strokeWidth="10" android:strokeLineJoin="round"
+        android:pathData="M307,25 Q289,25 289,44 V88 Q289,105 307,105 H421 Q439,105 439,88 V44 Q439,25 421,25 Z"/>
+    <!-- Receipt paper -->
+    <path android:fillColor="#FDFDFD" android:strokeColor="#050505" android:strokeWidth="9" android:strokeLineJoin="round"
+        android:pathData="M126,184 L126,91 Q126,82 135,89 L148,99 L163,84 Q169,79 176,87 L188,99 L204,84 Q211,78 218,87 L230,99 L245,85 Q254,78 261,88 L274,98 L287,88 Q296,82 300,92 L300,188 Z"/>
+    <path android:fillColor="#050505" android:pathData="M151,126 Q151,119 160,119 H225 Q234,119 234,128 Q234,137 225,137 H160 Q151,137 151,126 Z"/>
+    <path android:fillColor="#050505" android:pathData="M151,151 Q151,144 160,144 H225 Q234,144 234,153 Q234,162 225,162 H160 Q151,162 151,151 Z"/>
+    <path android:fillColor="#050505" android:pathData="M111,183h198q8,0 8,8v5q0,7 -8,7H111q-8,0 -8,-7v-5q0,-8 8,-8z"/>
+    <!-- Green customer-facing amount display -->
+    <path android:fillColor="#B8E36B" android:strokeColor="#050505" android:strokeWidth="9" android:strokeLineJoin="round"
+        android:pathData="M292,143 Q284,143 284,152 V181 Q284,191 294,191 H398 Q408,191 408,181 V153 Q408,143 398,143 Z"/>
+    <!-- Sloped keypad body -->
+    <path android:fillColor="#FAFAFA" android:strokeColor="#050505" android:strokeWidth="10" android:strokeLineJoin="round"
+        android:pathData="M80,226 H438 L475,371 H42 Z"/>
+    <!-- Key outlines, top row -->
+    <path android:fillColor="#050505" android:pathData="M126,244 Q126,236 137,236 H164 Q175,236 175,247 V274 Q175,286 164,286 H137 Q126,286 126,274 Z
+        M194,244 Q194,236 205,236 H232 Q243,236 243,247 V274 Q243,286 232,286 H205 Q194,286 194,274 Z
+        M262,244 Q262,236 273,236 H300 Q311,236 311,247 V274 Q311,286 300,286 H273 Q262,286 262,274 Z
+        M330,244 Q330,236 341,236 H368 Q379,236 379,247 V274 Q379,286 368,286 H341 Q330,286 330,274 Z"/>
+    <!-- Key centers, top row -->
+    <path android:fillColor="#8AB9F4" android:pathData="M139,250h23v22h-23z M207,250h23v22h-23z M275,250h23v22h-23z M343,250h23v22h-23z"/>
+    <!-- Key outlines, bottom row -->
+    <path android:fillColor="#050505" android:pathData="M126,307 Q126,299 137,299 H164 Q175,299 175,310 V337 Q175,349 164,349 H137 Q126,349 126,337 Z
+        M194,307 Q194,299 205,299 H232 Q243,299 243,310 V337 Q243,349 232,349 H205 Q194,349 194,337 Z
+        M262,307 Q262,299 273,299 H300 Q311,299 311,310 V337 Q311,349 300,349 H273 Q262,349 262,337 Z
+        M330,307 Q330,299 341,299 H368 Q379,299 379,310 V337 Q379,349 368,349 H341 Q330,349 330,337 Z"/>
+    <!-- Key centers, bottom row -->
+    <path android:fillColor="#8AB9F4" android:pathData="M139,313h23v22h-23z M207,313h23v22h-23z"/>
+    <path android:fillColor="#B8E36B" android:pathData="M275,313h23v22h-23z"/>
+    <path android:fillColor="#E94E79" android:pathData="M343,313h23v22h-23z"/>
+    <!-- Cash drawer -->
+    <path android:fillColor="#5D5D7B" android:strokeColor="#050505" android:strokeWidth="10" android:strokeLineJoin="round"
+        android:pathData="M20,372 Q20,362 32,362 H480 Q492,362 492,374 V477 Q492,490 480,490 H32 Q20,490 20,477 Z"/>
+    <path android:fillColor="#EDEDED" android:strokeColor="#050505" android:strokeWidth="10"
+        android:pathData="M256,391 A28,28 0,1 0,256.1 391 Z"/>
+</vector>
