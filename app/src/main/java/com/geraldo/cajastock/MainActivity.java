@@ -1467,16 +1467,16 @@ public class MainActivity extends Activity {
         RadioGroup methods = new RadioGroup(this);
         methods.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton cash = new RadioButton(this);
-        cash.setId(1);
+        cash.setId(View.generateViewId());
         cash.setText("Efectivo");
         cash.setTextColor(textColor());
         RadioButton transfer = new RadioButton(this);
-        transfer.setId(2);
+        transfer.setId(View.generateViewId());
         transfer.setText("Transferencia");
         transfer.setTextColor(textColor());
         methods.addView(cash);
         methods.addView(transfer);
-        methods.check(1);
+        methods.check(cash.getId());
         form.addView(methods);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Registrar gasto")
                 .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Guardar gasto", null).create();
@@ -1486,7 +1486,7 @@ public class MainActivity extends Activity {
                 amount.setError("Introduce un importe mayor que cero.");
                 return;
             }
-            String method = methods.getCheckedRadioButtonId() == 2 ? "TRANSFERENCIA" : "EFECTIVO";
+            String method = methods.getCheckedRadioButtonId() == transfer.getId() ? "TRANSFERENCIA" : "EFECTIVO";
             String error = database.recordExpense(description.getText().toString(),
                     category.getText().toString(), value, method, "");
             if (!error.isEmpty()) {
