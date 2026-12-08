@@ -14,7 +14,7 @@ import java.util.List;
  */
 public final class AppDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "caja_stock_local.db";
-    private static final int DB_VERSION = 3;
+    private static final int DB_VERSION = 4;
 
     public static final long[] DENOMINATIONS = {20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5};
 
@@ -236,6 +236,13 @@ public final class AppDatabase extends SQLiteOpenHelper {
             createBusinessTables(db);
         }
         if (oldVersion < 3) createFinanceTables(db);
+        if (oldVersion < 4) {
+            // En la versión anterior se declaraba manualmente el total de transferencias,
+            // que podía incluir las ventas. Conservamos solo otras entradas en el turno abierto.
+            db.execSQL("UPDATE shifts SET transfer_total=MAX(0, transfer_total - " +
+                    "COALESCE((SELECT SUM(transfer_amount) FROM sales WHERE sales.shift_id=shifts.id),0)) " +
+                    "WHERE status='OPEN'");
+        }
     }
 
     public synchronized long ensureOpenShift() {
