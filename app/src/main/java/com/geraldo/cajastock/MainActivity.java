@@ -347,7 +347,7 @@ public class MainActivity extends Activity {
         addCard(shiftCard, 15);
 
         double cash = database.getCashTotal(shift.id);
-        double transfers = shift.transferTotal + database.getShiftTransferSales(shift.id);
+        double transfers = transferNet(shift.id, shift.transferTotal);
         LinearLayout stats = horizontal();
         addStat(stats, "Efectivo", money(cash));
         addStat(stats, "Transfer.", money(transfers));
@@ -462,7 +462,7 @@ public class MainActivity extends Activity {
         AppDatabase.Shift shift = database.getCurrentShift();
         int pending = database.getUncountedCount(shift.id);
         double cash = database.getCashTotal(shift.id);
-        double transfer = shift.transferTotal + database.getShiftTransferSales(shift.id);
+        double transfer = transferNet(shift.id, shift.transferTotal);
         String message = "Turno #" + shift.number + "\n\n" +
                 "Efectivo contado: " + money(cash) + "\n" +
                 "Transferencias contadas: " + money(transfer) + "\n" +
@@ -799,6 +799,13 @@ public class MainActivity extends Activity {
             }
         }));
         dialog.show();
+    }
+
+    private double transferNet(long shiftId, double otherTransfers) {
+        return otherTransfers
+                + database.getShiftTransferSales(shiftId)
+                - database.getShiftTransferPurchasePaid(shiftId)
+                - database.getShiftTransferExpenses(shiftId);
     }
 
     private double saleCartTotal() {
@@ -1479,17 +1486,23 @@ public class MainActivity extends Activity {
         LinearLayout payments = card();
         payments.addView(label("Transferencias", 16, textColor(), true));
         addGap(payments, 6);
-        payments.addView(label("De ventas (automático): " +
-                money(database.getShiftTransferSales(shift.id)), 13, primaryColor(), true));
+        payments.addView(label("Ventas recibidas: " +
+                money(database.getShiftTransferSales(shift.id)), 12, textColor(), false));
+        payments.addView(label("Pagos a proveedores: " +
+                money(database.getShiftTransferPurchasePaid(shift.id)), 12, mutedColor(), false));
+        payments.addView(label("Gastos operativos: " +
+                money(database.getShiftTransferExpenses(shift.id)), 12, mutedColor(), false));
+        payments.addView(label("Saldo neto por transferencia: " +
+                money(transferNet(shift.id, shift.transferTotal)), 14, primaryColor(), true));
         EditText transfers = input("Otras transferencias", true);
         transfers.setText(decimalString(shift.transferTotal));
         fieldLabel(payments, "Otras entradas por transferencia (opcional)", transfers);
-        TextView transferHint = label("No vuelvas a escribir aquí las transferencias de Ventas: ya se suman automáticamente. Usa este campo solo para otras entradas que no sean ventas.", 10, mutedColor(), false);
+        TextView transferHint = label("Las ventas por transferencia se suman solas y los pagos a proveedores o gastos por transferencia se descuentan. Usa el campo solo para otras entradas que no sean ventas.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
         hintLp.topMargin = dp(5);
         payments.addView(transferHint, hintLp);
         TextView grand = label("TOTAL CAJA: " + money(database.getCashTotal(shift.id) +
-                shift.transferTotal + database.getShiftTransferSales(shift.id)), 19, primaryColor(), true);
+                transferNet(shift.id, shift.transferTotal)), 19, primaryColor(), true);
         LinearLayout.LayoutParams grandLp = lp(-1, -2);
         grandLp.topMargin = dp(12);
         payments.addView(grand, grandLp);
@@ -1498,8 +1511,8 @@ public class MainActivity extends Activity {
             double value = decimal(q);
             if (!Double.isNaN(value) && !Double.isInfinite(value)) {
                 database.setTransferTotal(shift.id, Math.max(0, value));
-                grand.setText("TOTAL CAJA: " + money(database.getCashTotal(shift.id) + Math.max(0, value) +
-                        database.getShiftTransferSales(shift.id)));
+                grand.setText("TOTAL CAJA: " + money(database.getCashTotal(shift.id) +
+                        transferNet(shift.id, Math.max(0, value))));
                 updateHomeQuickTotals();
             }
         }));
@@ -1600,8 +1613,7 @@ public class MainActivity extends Activity {
     private void updateCashGrand(long shiftId) {
         if (activeCashGrand == null) return;
         AppDatabase.Shift shift = database.getShift(shiftId);
-        double transfers = shift == null ? 0d : shift.transferTotal;
-        transfers += database.getShiftTransferSales(shiftId);
+        double transfers = shift == null ? 0d : transferNet(shiftId, shift.transferTotal);
         activeCashGrand.setText("TOTAL CAJA: " + money(database.getCashTotal(shiftId) + transfers));
     }
 
