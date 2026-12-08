@@ -622,10 +622,6 @@ public final class AppDatabase extends SQLiteOpenHelper {
             }
             double paid = cashAmount + transferAmount;
             if (paid > balance + 0.011d) return "El abono supera el saldo pendiente.";
-            ContentValues update = new ContentValues();
-            update.put("cash_paid", "cash_paid + " + cashAmount);
-            update.put("transfer_paid", "transfer_paid + " + transferAmount);
-            update.put("balance", Math.max(0d, balance - paid));
             db.execSQL("UPDATE purchases SET cash_paid=cash_paid+?, transfer_paid=transfer_paid+?, balance=? WHERE id=?",
                     new Object[]{cashAmount, transferAmount, Math.max(0d, balance - paid), purchaseId});
             ContentValues payment = new ContentValues();
@@ -1036,7 +1032,12 @@ public final class AppDatabase extends SQLiteOpenHelper {
         b.append("Transferencias recibidas: $").append(getShiftTransferSales(shiftId)).append("\n\n");
         b.append("COMPRAS REGISTRADAS\n");
         b.append("Total comprado: $").append(getShiftPurchaseTotal(shiftId)).append("\n");
-        b.append("Saldo pendiente a proveedores: $").append(getShiftPurchaseBalance(shiftId)).append("\n\n");
+        b.append("Pagado a proveedores en este turno: $").append(getShiftPurchasePaid(shiftId)).append("\n");
+        b.append("Saldo pendiente de las compras de este turno: $").append(getShiftPurchaseBalance(shiftId)).append("\n\n");
+        b.append("GASTOS DEL TURNO\n");
+        b.append("Total: $").append(getShiftExpenseTotal(shiftId)).append("\n");
+        b.append("En efectivo: $").append(getShiftCashExpenses(shiftId)).append("\n");
+        b.append("Por transferencia: $").append(getShiftTransferExpenses(shiftId)).append("\n\n");
         b.append("Ventas estimadas por inventario (conteo): $").append(shift.inventorySales).append("\n");
         b.append("El conteo físico permite contrastar las ventas registradas y detectar diferencias.\n");
         return b.toString();
