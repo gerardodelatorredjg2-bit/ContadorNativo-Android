@@ -353,17 +353,29 @@ public class MainActivity extends Activity {
         LinearLayout quick = vertical();
         quick.addView(label("Accesos rápidos", 16, textColor(), true));
         LinearLayout quickRow = horizontal();
-        Button stock = actionButton("＋ Producto / stock", false, false);
-        stock.setOnClickListener(v -> { currentTab = INVENTORY; render(); });
-        Button count = actionButton("Contar efectivo", true, false);
-        count.setOnClickListener(v -> { currentTab = CASH; render(); });
-        quickRow.addView(stock, new LinearLayout.LayoutParams(0, dp(47), 1));
-        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(0, dp(47), 1);
-        countLp.leftMargin = dp(8);
-        quickRow.addView(count, countLp);
+        Button sell = actionButton("＋ Nueva venta", true, false);
+        sell.setOnClickListener(v -> { currentTab = SALES; render(); });
+        Button buy = actionButton("＋ Nueva compra", false, false);
+        buy.setOnClickListener(v -> { currentTab = PURCHASES; render(); });
+        quickRow.addView(sell, new LinearLayout.LayoutParams(0, dp(47), 1));
+        LinearLayout.LayoutParams buyLp = new LinearLayout.LayoutParams(0, dp(47), 1);
+        buyLp.leftMargin = dp(8);
+        quickRow.addView(buy, buyLp);
         LinearLayout.LayoutParams qrLp = lp(-1, -2);
         qrLp.topMargin = dp(10);
         quick.addView(quickRow, qrLp);
+        LinearLayout quickRow2 = horizontal();
+        Button stock = actionButton("Ver inventario", false, false);
+        stock.setOnClickListener(v -> { currentTab = INVENTORY; render(); });
+        Button count = actionButton("Contar efectivo", false, false);
+        count.setOnClickListener(v -> { currentTab = CASH; render(); });
+        quickRow2.addView(stock, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        countLp.leftMargin = dp(8);
+        quickRow2.addView(count, countLp);
+        LinearLayout.LayoutParams qr2Lp = lp(-1, -2);
+        qr2Lp.topMargin = dp(7);
+        quick.addView(quickRow2, qr2Lp);
         addCard(quick, 18);
 
         LinearLayout summary = card();
@@ -376,6 +388,17 @@ public class MainActivity extends Activity {
         metLp.topMargin = dp(12);
         summary.addView(metrics, metLp);
         addCard(summary, 12);
+
+        LinearLayout business = card();
+        business.addView(label("Actividad comercial del turno", 16, textColor(), true));
+        LinearLayout businessMetrics = horizontal();
+        addMetric(businessMetrics, money(database.getShiftSalesTotal(shift.id)), "Ventas");
+        addMetric(businessMetrics, money(database.getShiftPurchaseTotal(shift.id)), "Compras");
+        addMetric(businessMetrics, money(database.getShiftPurchaseBalance(shift.id)), "Pendiente");
+        LinearLayout businessLp = lp(-1, -2);
+        businessLp.topMargin = dp(10);
+        business.addView(businessMetrics, businessLp);
+        addCard(business, 12);
 
         LinearLayout close = card();
         close.addView(label("Cierre de turno", 16, textColor(), true));
@@ -1224,7 +1247,7 @@ public class MainActivity extends Activity {
 
     private void renderCash() {
         AppDatabase.Shift shift = database.getCurrentShift();
-        heading("Caja", "Cuenta billetes y añade pagos por transferencia.");
+        heading("Caja", "Cuenta el dinero físico y contrasta los cobros del turno.");
         LinearLayout top = horizontal();
         LinearLayout shiftBox = vertical();
         shiftBox.addView(label("TURNO ACTUAL", 9, mutedColor(), true));
@@ -1234,6 +1257,20 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams topLp = lp(-1, -2);
         topLp.topMargin = dp(12);
         page.addView(top, topLp);
+
+        LinearLayout recorded = card();
+        recorded.addView(label("COBROS REGISTRADOS EN VENTAS", 9, mutedColor(), true));
+        recorded.addView(label("Total vendido: " + money(database.getShiftSalesTotal(shift.id)),
+                20, primaryColor(), true));
+        LinearLayout recordedRows = vertical();
+        recordedRows.addView(label("Efectivo registrado: " + money(database.getShiftCashSales(shift.id)), 12, textColor(), false));
+        recordedRows.addView(label("Transferencias registradas: " + money(database.getShiftTransferSales(shift.id)), 12, textColor(), false));
+        recordedRows.addView(label("Compras pagadas: " + money(database.getShiftPurchaseTotal(shift.id) -
+                database.getShiftPurchaseBalance(shift.id)), 12, mutedColor(), false));
+        recorded.addView(recordedRows);
+        LinearLayout.LayoutParams recordedLp = lp(-1, -2);
+        recordedLp.topMargin = dp(12);
+        page.addView(recorded, recordedLp);
 
         LinearLayout billCard = card();
         LinearLayout header = horizontal();
@@ -1297,12 +1334,12 @@ public class MainActivity extends Activity {
         addCard(billCard, 13);
 
         LinearLayout payments = card();
-        payments.addView(label("Otros pagos", 16, textColor(), true));
+        payments.addView(label("Conciliación de transferencias", 16, textColor(), true));
         addGap(payments, 6);
         EditText transfers = input("Total de transferencias", true);
         transfers.setText(decimalString(shift.transferTotal));
-        fieldLabel(payments, "Transferencias / pagos digitales", transfers);
-        TextView transferHint = label("Introduce el importe total recibido fuera de efectivo.", 10, mutedColor(), false);
+        fieldLabel(payments, "Transferencias declaradas al cierre", transfers);
+        TextView transferHint = label("Compáralas con las transferencias de las ventas registradas para revisar que coincidan.", 10, mutedColor(), false);
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
         hintLp.topMargin = dp(5);
         payments.addView(transferHint, hintLp);
