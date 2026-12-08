@@ -486,7 +486,11 @@ public final class AppDatabase extends SQLiteOpenHelper {
             for (SaleLineInput item : items) {
                 Product p = getProduct(item.productId);
                 if (p == null) return "Uno de los productos ya no está disponible.";
-                if (item.quantity > p.stock + 0.0000001d)
+                double requested = 0d;
+                for (SaleLineInput other : items) {
+                    if (other.productId == item.productId) requested += other.quantity;
+                }
+                if (requested > p.stock + 0.0000001d)
                     return "Stock insuficiente de " + p.name + ". Disponible: " + p.stock + ".";
             }
 
